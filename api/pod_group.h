@@ -6,7 +6,8 @@
 
 // PodGroup 表达一组 Task 的最低调度要求。
 // 第一版只保存 Job 级别的最小成员数。
-class PodGroup {
+class PodGroup 
+{
 public:
     PodGroup(std::string job_id, int min_member)
         : job_id_(std::move(job_id)), min_member_(min_member) {

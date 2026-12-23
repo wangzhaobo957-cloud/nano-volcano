@@ -11,12 +11,33 @@ class Scheduler {
 public:
     explicit Scheduler(Cluster& cluster) : cluster_(cluster) {}//构造函数，初始化集群引用
 
+    // Enqueue 只做准入判断，不绑定任何 Task。这里用集群总空闲 GPU
+    // 作为第一版的准入条件，真正的节点放置仍由 Gang 阶段负责。
+    std::size_t enqueue_once() {
+        std::size_t enqueued = 0;//成功入队的job数量
+        for (const auto& [job_id, job] : cluster_.jobs()) {//遍历集群所有的job
+            if (job.phase() != JobPhase::Pending) {//如果job不是pending状态，直接跳过
+                continue;
+            }
+            const int required =
+                job.spec().min_available * job.spec().per_worker.gpu;//给每个task分配的gpu数量等于最小可用task数乘以每个task需要的gpu数量
+            if (required <= cluster_.available_gpu() &&
+                cluster_.enqueue(job_id)) {
+                ++enqueued;//如果job入队成功，成功入队的job数量加1
+            }
+        }
+        return enqueued;//返回成功入队的job数量
+    }
+
     // 执行一轮调度，返回本轮成功绑定的 Task 数量。
     // Gang Scheduling：只提交达到 PodGroup 最低成员数的临时分配。
     std::size_t run_once_gang() {
         std::size_t committed = 0;
 
         for (const auto& [job_id, job] : cluster_.jobs()) {
+            if (job.phase() != JobPhase::InQueue) {//如果job不是入队状态，直接跳过
+                continue;
+            }
             const PodGroup group(job_id, job.spec().min_available);
             int ready = 0;
 

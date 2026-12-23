@@ -14,6 +14,11 @@ struct JobSpec {
     Resource per_worker;//每个副本申请的资源
 };
 
+enum class JobPhase {
+    Pending, // 已提交，但还没有获得调度准入
+    InQueue  // 允许进入后续资源分配阶段
+};
+
 // Job 保存整组任务的需求和实例。创建 Task 时还不选择节点。
 class Job {
 public:
@@ -35,6 +40,10 @@ public:
 
     const JobSpec& spec() const { return spec_; }
     const std::vector<Task>& tasks() const { return tasks_; }
+    JobPhase phase() const { return phase_; }
+
+    // 只由 Cluster 的 Enqueue 阶段调用。
+    void mark_in_queue() { phase_ = JobPhase::InQueue; }
 
     // 将 Job 内的原任务交给 Node，绑定结果会保留在 Job 中。
     Task& task(std::size_t index) { return tasks_.at(index); }
@@ -42,4 +51,5 @@ public:
 private:
     JobSpec spec_;
     std::vector<Task> tasks_;//这里一个task就是一个所谓的worker
+    JobPhase phase_ = JobPhase::Pending;//Job创建出来默认就是pending状态。
 };

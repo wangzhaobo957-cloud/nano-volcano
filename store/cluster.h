@@ -22,6 +22,23 @@ public:
     const std::map<std::string, Node>& nodes() const { return nodes_; }
     const std::map<std::string, Job>& jobs() const { return jobs_; }
 
+    int available_gpu() const {//返回集群中所有节点的可用gpu数量
+        int total = 0;
+        for (const auto& [name, node] : nodes_) {
+            total += node.available().gpu;
+        }
+        return total;
+    }
+
+    bool enqueue(const std::string& job_id) {//入队作业
+        auto job = jobs_.find(job_id);
+        if (job == jobs_.end() || job->second.phase() != JobPhase::Pending) {//如果找到了作业，但是作业不是pending状态，直接返回false
+            return false;
+        }
+        job->second.mark_in_queue();//将作业标记为入队状态
+        return true;
+    }
+
     bool allocate(const std::string& job_id, std::size_t index,
                   const std::string& node_name) {//分配任务
         Task* task = find_task(job_id, index);

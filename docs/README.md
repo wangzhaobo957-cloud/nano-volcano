@@ -230,3 +230,43 @@ GangReady
 ```
 
 这样 Scheduler 已经不需要直接操作 `release()` 来表达失败回滚，事务语义集中在 Framework 层。
+
+## 第 10 课：Enqueue 阶段
+
+文件：`api/job.h`、`store/cluster.h`、`scheduler/scheduler.h`、`tests/enqueue_test.cpp`
+
+Enqueue 是作业准入阶段。它回答“这个 Job 现在是否可以进入后续调度流程”，暂时不把任何 Task 绑定到节点。
+
+Nano-Volcano 为 Job 增加了两个阶段：
+
+```text
+Pending → InQueue
+```
+
+`enqueue_once()` 使用最低成员所需的总 GPU 作为第一版准入条件：
+
+```text
+min_available × per_worker.gpu <= 集群总空闲 GPU
+```
+
+这只是教学用的简化策略。它只判断总量，不判断这些 GPU 能否放在具体节点上，因此通过 Enqueue 后仍可能在 Gang 阶段失败。
+
+例如两个 Task 每个需要 2 GPU，集群有 `node-a: 3 GPU` 和 `node-b: 1 GPU`。总量足够 4 GPU，所以 Job 可以进入 `InQueue`，但只有一个节点能容纳 Task，Gang 调度仍会回滚。
+
+当前生命周期变成：
+
+```text
+submit_job()
+    ↓
+Job = Pending
+    ↓
+enqueue_once()
+    ↓
+Job = InQueue
+    ↓
+run_once_gang()
+    ↓
+Statement + GangReady
+```
+
+真实 Volcano 的对应逻辑是 `pkg/scheduler/actions/enqueue/enqueue.go` 中的 `Action.Execute()`，以及 `ssn.JobEnqueueable(job)` 和 `PodGroupInqueue` 状态。真实系统中 Job Controller 会根据 PodGroup 是否已经入队决定是否继续创建 Pod。Nano-Volcano 当前仍在 Job 初始化时创建 Task，只用 Job Phase 模拟这道准入边界。

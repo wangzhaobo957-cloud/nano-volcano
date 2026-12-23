@@ -1,0 +1,23 @@
+#include "scheduler/scheduler.h"
+
+#include <cassert>
+#include <iostream>
+
+int main() {
+    Cluster cluster;
+    cluster.add_node("node-a", Resource{.gpu = 4});
+    cluster.submit_job({"accepted", 4, 2, {2}}); // 最低需要 4 GPU
+    cluster.submit_job({"waiting", 4, 3, {2}});  // 最低需要 6 GPU
+
+    Scheduler scheduler(cluster);
+    assert(scheduler.enqueue_once() == 1);
+    assert(cluster.jobs().at("accepted").phase() == JobPhase::InQueue);
+    assert(cluster.jobs().at("waiting").phase() == JobPhase::Pending);
+    assert(cluster.jobs().at("accepted").tasks()[0].status() == TaskStatus::Pending);
+    assert(cluster.nodes().at("node-a").available().gpu == 4);
+
+    // 没有新增资源时，等待中的 Job 仍然不会进入队列。
+    assert(scheduler.enqueue_once() == 0);
+
+    std::cout << "Enqueue 准入阶段测试通过\n";
+}

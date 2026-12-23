@@ -14,11 +14,11 @@ public:
     explicit Statement(Cluster& cluster) : cluster_(cluster) {}
 
     bool allocate(const std::string& job_id, std::size_t task_index,
-                  const std::string& node_name) {
+                  const std::string& node_name) {//申请资源能否成功
         if (closed_ || !cluster_.allocate(job_id, task_index, node_name)) {
-            return false;
+            return false;//向集群申请资源
         }
-        operations_.push_back(Operation{job_id, task_index});
+        operations_.push_back(Operation{job_id, task_index});//记录操作
         return true;
     }
 
@@ -43,16 +43,16 @@ public:
         closed_ = true;
     }
 
-    bool closed() const { return closed_; }
-    std::size_t size() const { return operations_.size(); }
+    bool closed() const { return closed_; }//是否关闭
+    std::size_t size() const { return operations_.size(); }//操作记录大小
 
 private:
-    struct Operation {
-        std::string job_id;
-        std::size_t task_index;
+    struct Operation {//操作记录
+        std::string job_id;//作业 ID
+        std::size_t task_index;//任务索引
     };
 
-    Cluster& cluster_;
-    std::vector<Operation> operations_;
-    bool closed_ = false;
+    Cluster& cluster_;//模拟集群资源
+    std::vector<Operation> operations_;//操作记录
+    bool closed_ = false;//是否关闭
 };
