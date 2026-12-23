@@ -270,3 +270,30 @@ Statement + GangReady
 ```
 
 真实 Volcano 的对应逻辑是 `pkg/scheduler/actions/enqueue/enqueue.go` 中的 `Action.Execute()`，以及 `ssn.JobEnqueueable(job)` 和 `PodGroupInqueue` 状态。真实系统中 Job Controller 会根据 PodGroup 是否已经入队决定是否继续创建 Pod。Nano-Volcano 当前仍在 Job 初始化时创建 Task，只用 Job Phase 模拟这道准入边界。
+
+## 第 11 课：Cluster 持有 PodGroup
+
+文件：`api/pod_group.h`、`store/cluster.h`、`scheduler/scheduler.h`、`tests/enqueue_test.cpp`
+
+之前 `run_once_gang()` 每次遇到 Job 都临时构造一个 PodGroup。这样无法表达一个资源对象从创建到入队的连续状态，也无法让其他组件读取同一个 PodGroup。
+
+现在 `Cluster` 同时保存三类资源：
+
+```text
+Cluster
+├── Jobs
+├── PodGroups
+└── Nodes
+```
+
+`submit_job()` 成功时创建一个同 ID 的 Pending PodGroup。`enqueue_once()` 更新这个 PodGroup 为 `InQueue`。`run_once_gang()` 读取 Cluster 中的 PodGroup，而不是重新构造临时对象。
+
+调度状态的来源变成：
+
+```text
+Job        描述用户作业和 Task
+PodGroup   描述成组调度要求及阶段
+Node       记录 GPU 分配
+```
+
+这更接近真实 Volcano：Job Controller 创建 PodGroup，Scheduler 更新 PodGroup 状态，Controller 和 Scheduler 都通过资源对象协作。Nano-Volcano 仍然是单进程内存模型，没有 API Server 和 Informer。

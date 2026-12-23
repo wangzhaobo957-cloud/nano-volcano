@@ -4,8 +4,9 @@
 #include <utility>
 #include <string>
 
-// PodGroup 表达一组 Task 的最低调度要求。
-// 第一版只保存 Job 级别的最小成员数。
+enum class PodGroupPhase { Pending, InQueue };
+
+// PodGroup 表达一组 Task 的最低调度要求和调度阶段。
 class PodGroup 
 {
 public:
@@ -18,6 +19,8 @@ public:
 
     const std::string& job_id() const { return job_id_; }
     int min_member() const { return min_member_; }
+    PodGroupPhase phase() const { return phase_; }
+    void mark_in_queue() { phase_ = PodGroupPhase::InQueue; }
 
     bool ready(int member_count) const {
         return member_count >= min_member_;
@@ -26,4 +29,5 @@ public:
 private:
     std::string job_id_;//PodGroup所属的Job ID
     int min_member_;//PodGroup的最低成员数
+    PodGroupPhase phase_ = PodGroupPhase::Pending;//PodGroup的调度阶段
 };

@@ -14,13 +14,19 @@ podgroup绑定一个Job，一个Job可以有多个task
 enqueue
 解答了job是否允许进入后续资源调度流程。
 cluster包含job包含task
+这里值得注意的点是目前enqueue是一个scheduler的方法，而不是别的。
+
+
+q:问题，这里写一个enqueue方法有什么用？看不懂啊，那我直接跑一次run_once_gang方法不就行了？这个enqueue不就是做了一层准入控制？
+工程上为什么这么写？
+看了下解释，是因为多一层状态，让有资格被调度的job进入队列，阻挡大部分不能调度的job，只有当podgroup的状态变为inqueue的时候才会进行调度
+Enqueue 的价值在于把“合法作业”转化为“当前允许进入调度流程的作业”，并通过状态变化控制后续 Pod 创建，提供动态准入、背压和资源管理边界。
 
 
 
 
-
-
-
+第十一课
+cluster持有podgroup，现在cluster同时持有node,job,podgroup三种对象，job创建的时候,podgroup也会同步进行创建
 
 
 

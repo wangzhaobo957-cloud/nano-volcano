@@ -11,8 +11,8 @@ int main() {
 
     Scheduler scheduler(cluster);
     assert(scheduler.enqueue_once() == 1);
-    assert(cluster.jobs().at("accepted").phase() == JobPhase::InQueue);
-    assert(cluster.jobs().at("waiting").phase() == JobPhase::Pending);
+    assert(cluster.pod_groups().at("accepted").phase() == PodGroupPhase::InQueue);
+    assert(cluster.pod_groups().at("waiting").phase() == PodGroupPhase::Pending);
     assert(cluster.jobs().at("accepted").tasks()[0].status() == TaskStatus::Pending);
     assert(cluster.nodes().at("node-a").available().gpu == 4);
 

@@ -16,7 +16,8 @@ public:
     std::size_t enqueue_once() {
         std::size_t enqueued = 0;//成功入队的job数量
         for (const auto& [job_id, job] : cluster_.jobs()) {//遍历集群所有的job
-            if (job.phase() != JobPhase::Pending) {//如果job不是pending状态，直接跳过
+            const PodGroup* group = cluster_.pod_group(job_id);
+            if (group == nullptr || group->phase() != PodGroupPhase::Pending) {
                 continue;
             }
             const int required =
@@ -35,10 +36,10 @@ public:
         std::size_t committed = 0;
 
         for (const auto& [job_id, job] : cluster_.jobs()) {
-            if (job.phase() != JobPhase::InQueue) {//如果job不是入队状态，直接跳过
+            const PodGroup* group = cluster_.pod_group(job_id);
+            if (group == nullptr || group->phase() != PodGroupPhase::InQueue) {
                 continue;
             }
-            const PodGroup group(job_id, job.spec().min_available);
             int ready = 0;
 
             for (std::size_t index = 0; index < job.tasks().size(); ++index) {
@@ -46,13 +47,13 @@ public:
                     ++ready;
                 }
             }
-            if (group.ready(ready)) {
+            if (group->ready(ready)) {
                 continue;
             }
 
             Statement statement(cluster_);
             for (std::size_t index = 0;
-                 index < job.tasks().size() && !group.ready(ready);
+                 index < job.tasks().size() && !group->ready(ready);
                  ++index) {
                 if (job.tasks()[index].status() != TaskStatus::Pending) {
                     continue;
@@ -69,7 +70,7 @@ public:
                 }
             }
 
-            if (group.ready(ready)) {
+            if (group->ready(ready)) {
                 committed += statement.commit();
             } else {
                 statement.discard();

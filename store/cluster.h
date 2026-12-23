@@ -2,6 +2,7 @@
 
 #include "api/job.h"
 #include "api/node.h"
+#include "api/pod_group.h"
 #include <cstddef>
 #include <map>
 #include <string>
@@ -15,12 +16,23 @@ public:
     }
 
     bool submit_job(const JobSpec& spec) {
-        return jobs_.try_emplace(spec.id, spec).second;
+        if (jobs_.find(spec.id) != jobs_.end()) {
+            return false;//作业已存在返回false
+        }
+        jobs_.emplace(spec.id, spec);//添加作业
+        pod_groups_.try_emplace(spec.id, spec.id, spec.min_available);//添加podgroup
+        return true;//返回true
     }
 
     // 外部可以观察集群，分配和撤销统一通过下面的接口完成。
     const std::map<std::string, Node>& nodes() const { return nodes_; }
     const std::map<std::string, Job>& jobs() const { return jobs_; }
+    const std::map<std::string, PodGroup>& pod_groups() const { return pod_groups_; }
+
+    const PodGroup* pod_group(const std::string& job_id) const {
+        auto group = pod_groups_.find(job_id);
+        return group == pod_groups_.end() ? nullptr : &group->second;
+    }
 
     int available_gpu() const {//返回集群中所有节点的可用gpu数量
         int total = 0;
@@ -32,10 +44,12 @@ public:
 
     bool enqueue(const std::string& job_id) {//入队作业
         auto job = jobs_.find(job_id);
-        if (job == jobs_.end() || job->second.phase() != JobPhase::Pending) {//如果找到了作业，但是作业不是pending状态，直接返回false
+        auto group = pod_groups_.find(job_id);
+        if (job == jobs_.end() || group == pod_groups_.end() ||
+            group->second.phase() != PodGroupPhase::Pending) {
             return false;
         }
-        job->second.mark_in_queue();//将作业标记为入队状态
+        group->second.mark_in_queue();
         return true;
     }
 
@@ -71,5 +85,6 @@ private:
     std::map<std::string, Node> nodes_;//节点。集群中有哪些节点
     // 作业 ID 到作业的映射，避免在副本上更新绑定状态。
     std::map<std::string, Job> jobs_;//作业，集群中有哪些作业
+    std::map<std::string, PodGroup> pod_groups_;//podgroup，集群中有哪些podgroup
 };
 //解释，集群上面有节点和作业，一个作业可以有很多Task
