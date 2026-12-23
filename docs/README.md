@@ -286,7 +286,7 @@ Cluster
 └── Nodes
 ```
 
-`submit_job()` 成功时创建一个同 ID 的 Pending PodGroup。`enqueue_once()` 更新这个 PodGroup 为 `InQueue`。`run_once_gang()` 读取 Cluster 中的 PodGroup，而不是重新构造临时对象。
+`JobController::sync()` 创建一个同 ID 的 Pending PodGroup。`enqueue_once()` 更新这个 PodGroup 为 `InQueue`。`run_once_gang()` 读取 Cluster 中的 PodGroup，而不是重新构造临时对象。
 
 调度状态的来源变成：
 
@@ -297,3 +297,27 @@ Node       记录 GPU 分配
 ```
 
 这更接近真实 Volcano：Job Controller 创建 PodGroup，Scheduler 更新 PodGroup 状态，Controller 和 Scheduler 都通过资源对象协作。Nano-Volcano 仍然是单进程内存模型，没有 API Server 和 Informer。
+
+## 第 12 课：拆出 JobController
+
+文件：`controller/job_controller.h`、`tests/controller_test.cpp`
+
+之前 `Cluster::submit_job()` 会同时保存 Job 和创建 PodGroup。现在把 PodGroup 创建移到 `JobController::sync()`。
+
+当前流程变成：
+
+```text
+JobController.submit(spec)
+    ↓
+Cluster 保存 Job
+    ↓
+暂时没有 PodGroup
+    ↓
+JobController.sync()
+    ↓
+Cluster 创建 Pending PodGroup
+```
+
+`sync()` 可以重复执行而不会重复创建 PodGroup，这为后续模拟 Kubernetes Controller 的幂等调谐打下基础。
+
+真实 Volcano 中对应的是 Job Controller 的事件处理和 `syncJob()`，其中 `createOrUpdatePodGroup()` 负责创建或更新 PodGroup。Nano-Volcano 当前仍然在 Job 构造时创建 Task，下一课再把 Task 激活从 Job 构造阶段拆到 PodGroup 入队之后。

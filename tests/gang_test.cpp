@@ -1,4 +1,5 @@
 #include "scheduler/scheduler.h"
+#include "controller/job_controller.h"
 
 #include <cassert>
 #include <iostream>
@@ -8,7 +9,9 @@ int main() {
     Cluster first_fit_cluster;
     first_fit_cluster.add_node("node-a", Resource{.gpu = 2});
     first_fit_cluster.add_node("node-b", Resource{.gpu = 1});
-    first_fit_cluster.submit_job({"gang-job", 2, 2, {2}});
+    JobController first_controller(first_fit_cluster);
+    first_controller.submit({"gang-job", 2, 2, {2}});
+    first_controller.sync();
 
     Scheduler first_fit(first_fit_cluster);
     assert(first_fit.run_once() == 1);
@@ -22,7 +25,9 @@ int main() {
     // 总 GPU 为 4，满足 Enqueue 的最低总资源判断，但只有 node-a 能放下一个 Task。
     gang_cluster.add_node("node-a", Resource{.gpu = 3});
     gang_cluster.add_node("node-b", Resource{.gpu = 1});
-    gang_cluster.submit_job({"gang-job", 2, 2, {2}});
+    JobController gang_controller(gang_cluster);
+    gang_controller.submit({"gang-job", 2, 2, {2}});
+    gang_controller.sync();
 
     Scheduler gang(gang_cluster);
     assert(gang.enqueue_once() == 1);
@@ -36,7 +41,9 @@ int main() {
     Cluster ready_cluster;
     ready_cluster.add_node("node-a", Resource{.gpu = 2});
     ready_cluster.add_node("node-b", Resource{.gpu = 2});
-    ready_cluster.submit_job({"ready-job", 2, 2, {2}});
+    JobController ready_controller(ready_cluster);
+    ready_controller.submit({"ready-job", 2, 2, {2}});
+    ready_controller.sync();
 
     Scheduler ready(ready_cluster);
     assert(ready.enqueue_once() == 1);

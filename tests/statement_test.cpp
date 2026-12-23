@@ -1,4 +1,5 @@
 #include "scheduler/framework/statement.h"
+#include "controller/job_controller.h"
 
 #include <cassert>
 #include <iostream>
@@ -6,7 +7,9 @@
 int main() {
     Cluster cluster;
     cluster.add_node("node-a", Resource{.gpu = 4});
-    cluster.submit_job({"train", 1, 1, {4}});
+    JobController controller(cluster);
+    controller.submit({"train", 1, 1, {4}});
+    controller.sync();
 
     Statement discarded(cluster);
     assert(discarded.allocate("train", 0, "node-a"));

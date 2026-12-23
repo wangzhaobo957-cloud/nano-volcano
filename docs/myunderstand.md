@@ -27,8 +27,22 @@ Enqueue 的价值在于把“合法作业”转化为“当前允许进入调度
 
 第十一课
 cluster持有podgroup，现在cluster同时持有node,job,podgroup三种对象，job创建的时候,podgroup也会同步进行创建
+submit_job()
+    ↓
+创建 Job 和 PodGroup
+    ↓
+PodGroup = Pending
+    ↓
+enqueue_once()
+    ↓
+PodGroup = InQueue
+    ↓
+run_once_gang()
+    ↓
+Statement + GangReady
 
-
+第十二课
+拆出jobcontroller
 
 
 

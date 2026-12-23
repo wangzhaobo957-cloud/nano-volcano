@@ -1,4 +1,5 @@
 #include "scheduler/scheduler.h"
+#include "controller/job_controller.h"
 
 #include <cassert>
 #include <iostream>
@@ -6,8 +7,10 @@
 int main() {
     Cluster cluster;
     cluster.add_node("node-a", Resource{.gpu = 4});
-    cluster.submit_job({"accepted", 4, 2, {2}}); // 最低需要 4 GPU
-    cluster.submit_job({"waiting", 4, 3, {2}});  // 最低需要 6 GPU
+    JobController controller(cluster);
+    controller.submit({"accepted", 4, 2, {2}}); // 最低需要 4 GPU
+    controller.submit({"waiting", 4, 3, {2}});  // 最低需要 6 GPU
+    assert(controller.sync() == 2);
 
     Scheduler scheduler(cluster);
     assert(scheduler.enqueue_once() == 1);

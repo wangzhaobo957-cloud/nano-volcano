@@ -20,7 +20,16 @@ public:
             return false;//作业已存在返回false
         }
         jobs_.emplace(spec.id, spec);//添加作业
-        pod_groups_.try_emplace(spec.id, spec.id, spec.min_available);//添加podgroup
+        return true;//返回true
+    }
+
+    // 由 JobController 在调谐时调用，而不是由提交 Job 直接隐式创建。
+    bool create_pod_group(const std::string& job_id) {
+        auto job = jobs_.find(job_id);
+        if (job == jobs_.end() || pod_groups_.find(job_id) != pod_groups_.end()) {
+            return false;//作业不存在或PodGroup已存在返回false
+        }
+        pod_groups_.try_emplace(job_id, job_id, job->second.spec().min_available);//创建PodGroup
         return true;//返回true
     }
 
@@ -29,7 +38,7 @@ public:
     const std::map<std::string, Job>& jobs() const { return jobs_; }
     const std::map<std::string, PodGroup>& pod_groups() const { return pod_groups_; }
 
-    const PodGroup* pod_group(const std::string& job_id) const {
+    const PodGroup* pod_group(const std::string& job_id) const {//返回作业对应的PodGroup
         auto group = pod_groups_.find(job_id);
         return group == pod_groups_.end() ? nullptr : &group->second;
     }
