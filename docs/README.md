@@ -1,0 +1,232 @@
+# Nano-Volcano 学习文档
+
+Nano-Volcano 是一个使用 C++20 编写的 GPU 调度教学项目。它参考真实 Volcano 的核心概念，但先去掉 Kubernetes、Informer 和并发控制等工程复杂度，让调度生命周期可以在本地直接阅读和测试。
+
+## 学习方式
+
+每一课只引入一个新的核心概念，遵循下面的顺序：
+
+1. 先提出一个调度问题。
+2. 对照真实 Volcano 源码确认它在生产项目中的角色。
+3. 在 Nano-Volcano 中实现一个更小的模型。
+4. 使用测试验证数据和状态变化。
+5. 回到整体架构，说明下一步为什么存在。
+
+当前先沿着资源生命周期学习：
+
+```text
+Resource → Node → Task → Job → Cluster → First Fit Scheduler → PodGroup / Gang Scheduling
+```
+
+## 当前进度
+
+| 课程 | 主题 | Nano-Volcano 代码 | 对应 Volcano 源码 | 状态 |
+|---|---|---|---|---|
+| 1 | 资源模型 | `api/resource.h` | `pkg/scheduler/api/resource_info.go` | 已完成 |
+| 2 | 节点资源 | `api/node.h` | `pkg/scheduler/api/node_info.go` | 已完成 |
+| 3 | 调度任务 | `api/task.h` | `pkg/scheduler/api/job_info.go` 中的 `TaskInfo` | 已完成 |
+| 4 | Node 与 Task 关联 | `Node::allocate()` / `release()` | `NodeInfo.AddTask()` / `RemoveTask()` | 已完成 |
+| 5 | 作业模型 | `api/job.h` | `staging/.../batch/v1alpha1/job.go` 中的 `JobSpec` / `TaskSpec` | 已完成 |
+| 6 | 集群状态 | `store/cluster.h` | `pkg/scheduler/api/cluster_info.go` | 已完成 |
+| 7 | 基础调度 | `scheduler/scheduler.h` | `pkg/scheduler/scheduler.go` | 已完成 |
+
+## 第一阶段：资源模型
+
+### 第 1 课：Resource
+
+文件：`api/resource.h`、`tests/resource_test.cpp`
+
+目标是回答“剩余资源能否满足一次申请”。当前只支持整张 GPU。`fits()` 只检查资源，不修改资源，资源分配由 Node 负责。
+
+### 第 2 课：Node
+
+文件：`api/node.h`、`tests/node_test.cpp`
+
+Node 保存节点名称、GPU 总容量和按 Task ID 记录的分配关系。它不保存单独的 `available_` 字段，而是根据容量和分配记录计算剩余 GPU，避免多个字段互相不一致。
+
+### 第 3 课：Task
+
+文件：`api/task.h`、`tests/task_test.cpp`
+
+Task 表示一个独立调度单元，对应一个具体 Worker。字段包括 `id`、`job_id`、`request`、`node_name` 和 `status`。新任务初始处于 `Pending`。
+
+### 第 4 课：Node 与 Task 的关联
+
+一次分配同时更新 Node 的分配记录和 Task 的节点名称、Bound 状态。真实 Volcano 的对应逻辑位于 `pkg/scheduler/api/node_info.go` 的 `NodeInfo.AddTask()` 和 `RemoveTask()`。
+
+## 第二阶段：作业和集群
+
+### 第 5 课：Job
+
+文件：`api/job.h`、`tests/job_test.cpp`
+
+Job 管理一组属于同一次训练的 Task。`replicas` 决定创建多少个 Task，`min_available` 描述最低需要多少个成员，`per_worker` 描述每个 Worker 的资源申请。当前版本只支持一种 Worker 角色。
+
+真实 Volcano 的对应对象是 `JobSpec`、`TaskSpec`、`TaskSpec.Replicas` 和 `JobSpec.MinAvailable`。
+
+### 第 6 课：Cluster
+
+文件：`store/cluster.h`、`tests/cluster_test.cpp`
+
+Cluster 统一管理节点和作业，并提供 `allocate(job_id, task_index, node_name)` 与 `release(job_id, task_index)`。Cluster 负责查找对象，资源检查和记账仍由 Node 负责。
+
+真实 Volcano 的对应数据结构是 `pkg/scheduler/api/cluster_info.go` 中的 `ClusterInfo.Jobs` 和 `ClusterInfo.Nodes`。
+
+## 第三阶段：最小调度器
+
+### 第 7 课：First Fit
+
+文件：`scheduler/scheduler.h`、`tests/scheduler_test.cpp`
+
+`Scheduler::run_once()` 遍历 Job、Pending Task 和 Node，找到第一个资源足够的节点后调用 `Cluster::allocate()`。当前没有实现 Gang、Priority、Queue、Binpack、DRF、Preemption 或 Reclaim。
+
+## 当前整体架构
+
+```mermaid
+flowchart TB
+    C["Cluster"]
+    C --> N["Nodes"]
+    C --> J["Jobs"]
+    N --> N1["Node"]
+    N --> N2["Node"]
+    J --> T1["Task"]
+    J --> T2["Task"]
+    S["First Fit Scheduler"] --> C
+    S -->|"选择节点"| N
+    S -->|"处理 Pending Task"| T1
+    T1 -->|"Bound"| N1
+    T2 -->|"Bound"| N2
+```
+
+## 当前一次调度的生命周期
+
+```mermaid
+sequenceDiagram
+    participant U as 调用者
+    participant C as Cluster
+    participant S as Scheduler
+    participant J as Job
+    participant N as Node
+    participant T as Task
+    U->>C: submit_job(JobSpec)
+    C->>J: 创建 Job
+    J->>T: 根据 replicas 创建 Task
+    U->>S: run_once()
+    S->>C: 读取 Jobs 和 Nodes
+    S->>J: 找到 Pending Task
+    S->>N: 检查剩余 GPU
+    S->>C: allocate(job, task, node)
+    C->>N: allocate(task)
+    N->>T: 设置 node_name 和 Bound
+    N-->>S: 分配成功
+```
+
+## 下一阶段：为什么需要 PodGroup？
+
+当前 First Fit 会逐个分配 Task。一个作业可能只成功分配部分 Task，作业无法运行，但已经占用的 GPU 还没有被撤销。
+
+下一阶段将引入 `PodGroup`、`Statement`、`GangReady`、`Commit` 和 `Discard`。对应真实 Volcano 的源码是：
+
+- `pkg/controllers/job/job_controller_actions.go`
+- `pkg/scheduler/framework/statement.go`
+- `pkg/scheduler/plugins/gang/gang.go`
+- `pkg/scheduler/actions/allocate/allocate.go`
+
+## 教学约定
+
+遇到陌生函数时，先确认它属于哪个组件、输入是什么、修改了什么、谁会继续处理输出。第一遍暂时跳过 Kubernetes API 细节、Informer、WorkQueue、并发控制、日志指标、错误重试和代码生成文件。
+
+每完成一个概念都用测试验证。当前构建只依赖本机 Clang 和 C++20，尚未引入 CMake 或第三方测试框架。
+
+```bash
+cd /Users/bilibili/test/nano-volcano
+for src in tests/*.cpp; do
+  clang++ -std=c++20 -Wall -Wextra -pedantic -I. "$src" -o /tmp/nano-volcano-test
+  /tmp/nano-volcano-test
+done
+```
+
+## 第 8 课：PodGroup 与最小 Gang Scheduling
+
+文件：`api/pod_group.h`、`scheduler/scheduler.h` 中的 `run_once_gang()`、`tests/gang_test.cpp`
+
+### First Fit 的反例
+
+集群有 `node-a: 2 GPU` 和 `node-b: 1 GPU`。一个作业有两个 Task，每个 Task 申请 2 GPU，`min_available = 2`。
+
+逐个调度可能得到：
+
+```text
+worker-0 → node-a
+worker-1 → Pending
+```
+
+作业需要两个成员才能运行，但已经占用了 2 张 GPU。
+
+### PodGroup
+
+`PodGroup` 目前只保存 `job_id` 和 `min_member`，表达 Job 级别的最低成员要求。真实 Volcano 的对应概念是 `PodGroup.Spec.MinMember`。
+
+### 当前 Gang 调度流程
+
+`run_once_gang()` 先为 Pending Task 做临时分配，然后统计已经 Bound 的成员。达到 `PodGroup.min_member` 时保留本轮分配，否则逐个 `release`，恢复原状态。
+
+当前使用 `Node::release()` 作为简化回滚机制。真实 Volcano 使用 `Statement` 暂存 Allocate 操作，并通过 `Commit()` 或 `Discard()` 处理提交和撤销。
+
+当前测试证明资源不足时 Gang 调度不会留下部分 Bound Task，资源满足最低成员数时临时分配会保留，First Fit 与 Gang Scheduling 的结果可以直接对比。
+
+对应真实 Volcano：
+
+- `pkg/scheduler/plugins/gang/gang.go`
+- `pkg/scheduler/api/job_info.go` 中的 `JobInfo.IsReady()`
+- `pkg/scheduler/framework/statement.go`
+- `pkg/scheduler/actions/allocate/allocate.go`
+
+当前还没有实现 PodGroup 的 Kubernetes 状态、Enqueue 阶段和独立 Statement。下一步应先抽取 `Statement`，让调度器不再直接用 Node 的释放操作模拟事务。
+
+## 第 9 课：Statement、Commit 和 Discard
+
+文件：`scheduler/framework/statement.h`、`tests/statement_test.cpp`
+
+上一课的 Gang 调度器直接把临时分配记录在一个 `vector` 中，再调用 `Cluster::release()` 回滚。本课把这段职责抽成 `Statement`。
+
+### Statement 的职责
+
+`Statement` 记录本轮调度尝试过的 `(job_id, task_index)`，并提供两个结束操作：
+
+- `commit()`：保留已经做出的分配。
+- `discard()`：逆序撤销本 Statement 的全部分配。
+
+```text
+Statement.allocate()
+    ↓
+Cluster.allocate()
+    ↓
+记录操作
+    ↓
+GangReady?
+    ├── 是：Commit
+    └── 否：Discard
+```
+
+逆序撤销是为了让操作之间存在依赖时更安全。当前一个操作只占用独立 GPU，因此顺序影响不大，但这个习惯与事务回滚一致。
+
+### 与真实 Volcano 的对应关系
+
+真实 Volcano 的 `pkg/scheduler/framework/statement.go` 也会暂存 Allocate、Pipeline 和 Evict 等操作。`Commit()` 将临时操作写入调度缓存，`Discard()` 放弃本轮操作。
+
+Nano-Volcano 当前仍然会在 `Statement.allocate()` 中立即修改内存中的 Cluster，Statement 只负责记录和撤销。这是为了保持代码简单。真实版本的 Statement 和 Cache 会有更细的资源账本。
+
+`Scheduler::run_once_gang()` 现在的主干是：
+
+```text
+创建 Statement
+  ↓
+尝试分配 Task
+  ↓
+GangReady
+  ├── true  → statement.commit()
+  └── false → statement.discard()
+```
+
+这样 Scheduler 已经不需要直接操作 `release()` 来表达失败回滚，事务语义集中在 Framework 层。

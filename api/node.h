@@ -1,0 +1,62 @@
+#pragma once
+
+#include "task.h"
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+
+// 一台模拟计算节点。按任务 ID 保存分配记录，余量按需计算。
+class Node {
+public:
+    Node(const std::string& name, Resource capacity) : name_(name), capacity_(capacity) {
+        if (name.empty()) {
+            throw std::invalid_argument("节点名称不能为空");
+        }
+        // 检查容量是否为负数
+        if (capacity.gpu < 0) {
+            throw std::invalid_argument("GPU 总量不能为负数");
+        }
+    }
+
+    Resource available() const {//可用资源
+        Resource free = capacity_;
+        for (const auto& [task_id, allocated] : allocations_) {
+            free.gpu -= allocated.gpu;
+        }
+        return free;
+    }
+
+    // 同一次分配同时更新节点的资源记录和任务的归属。
+    bool allocate(Task& task) {
+        if (task.status() != TaskStatus::Pending || !available().fits(task.request())) {
+            return false;//只有pending的任务才能分配，且可用资源必须足够申请量
+        }
+
+        // 先准备名称，插入成功后用不会抛出异常的 swap 完成绑定。
+        std::string node_name = name_;
+        if (!allocations_.emplace(task.id(), task.request()).second) {
+            return false;
+        }
+        task.node_name_.swap(node_name);
+        task.status_ = TaskStatus::Bound;
+        return true;
+    }
+
+    // 撤销尚未启动的任务，让它可以重新选择节点。
+    bool release(Task& task) {
+        if (task.status() != TaskStatus::Bound || task.node_name() != name_) {
+            return false;//只有已绑定的任务才能撤销
+               }
+        if (allocations_.erase(task.id()) == 0) {
+            return false;//任务不存在
+        }
+        task.node_name_.clear();
+        task.status_ = TaskStatus::Pending;
+        return true;
+    }
+
+private:
+    std::string name_;//名称
+    Resource capacity_; // 容量
+    std::unordered_map<std::string, Resource> allocations_;//已分配资源
+};

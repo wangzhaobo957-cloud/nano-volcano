@@ -1,0 +1,5 @@
+volcano创建了多种资源对象来满足他的调度需求
+包括Job、Task、Node、Cluster，resource
+job包含多个task
+node包含多个resource
+cluster包含多个node和job.job也会记录自己是哪个cluster的
