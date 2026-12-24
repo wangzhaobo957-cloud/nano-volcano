@@ -18,6 +18,10 @@ public:
                 cluster_.create_pod_group(job_id)) {
                 ++created;//创建成功
             }
+            const PodGroup* group = cluster_.pod_group(job_id);//获取作业对应的podgroup
+            if (group != nullptr && group->phase() == PodGroupPhase::InQueue) {
+                cluster_.activate_job_tasks(job_id);//激活作业的任务
+            }
         }
         return created;//返回创建的作业数量
     }

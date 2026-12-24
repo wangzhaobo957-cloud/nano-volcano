@@ -13,6 +13,7 @@ int main() {
         .min_available = 2,
         .per_worker = Resource{.gpu = 4},
     });
+    assert(cluster.activate_job_tasks("train-01"));
 
     Scheduler scheduler(cluster);
     std::size_t allocated = scheduler.run_once();

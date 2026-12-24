@@ -11,6 +11,8 @@ int main() {
         .min_available = 3,
         .per_worker = Resource{.gpu = 2},
     });
+    assert(job.tasks().empty());
+    assert(job.activate_tasks());
 
     assert(job.spec().min_available == 3);
     assert(job.tasks().size() == 4);

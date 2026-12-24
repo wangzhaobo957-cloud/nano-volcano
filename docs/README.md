@@ -18,6 +18,8 @@ Nano-Volcano 是一个使用 C++20 编写的 GPU 调度教学项目。它参考�
 Resource → Node → Task → Job → Cluster → First Fit Scheduler → PodGroup / Gang Scheduling
 ```
 
+最新主线见[第 14 课](#session-round)，以下各课按实现顺序保留历史版本。
+
 ## 当前进度
 
 | 课程 | 主题 | Nano-Volcano 代码 | 对应 Volcano 源码 | 状态 |
@@ -321,3 +323,61 @@ Cluster 创建 Pending PodGroup
 `sync()` 可以重复执行而不会重复创建 PodGroup，这为后续模拟 Kubernetes Controller 的幂等调谐打下基础。
 
 真实 Volcano 中对应的是 Job Controller 的事件处理和 `syncJob()`，其中 `createOrUpdatePodGroup()` 负责创建或更新 PodGroup。Nano-Volcano 当前仍然在 Job 构造时创建 Task，下一课再把 Task 激活从 Job 构造阶段拆到 PodGroup 入队之后。
+
+## 第 13 课：PodGroup 入队后激活 Task
+
+文件：`api/job.h`、`controller/job_controller.h`、`store/cluster.h`、`tests/controller_test.cpp`
+
+这一步进一步拆开了作业生命周期。`Job` 构造时只保存 `JobSpec`，`tasks_` 为空。`JobController::sync()` 发现 PodGroup 已经是 `InQueue` 后，才调用 `Cluster::activate_job_tasks()` 创建 Worker Task。
+
+```text
+submit Job
+    ↓
+Job 存在，Task 还未激活
+    ↓
+Controller sync
+    ↓
+创建 Pending PodGroup
+    ↓
+Scheduler Enqueue
+    ↓
+PodGroup = InQueue
+    ↓
+Controller 再次 sync
+    ↓
+激活 replicas 个 Task
+```
+
+`activate_tasks()` 是幂等的，重复调谐不会创建第二组 Task。真实 Volcano 中，Job Controller 会根据 PodGroup 状态决定何时继续同步任务和创建 Pod。Nano-Volcano 还没有真实 Pod 对象，但已经把这条职责边界显式化。
+
+
+<a id="session-round"></a>
+
+## 第 14 课 · Session 如何组织一轮调度
+
+先打开 [session_test.cpp](../tests/session_test.cpp)，再读 [Scheduler::run_round](../scheduler/scheduler.h) 和 [Session](../scheduler/framework/session.h)。
+
+一次 run_round 创建一个 Session，先把它交给 enqueue，再交给 allocate_gang。两者共享集群引用，并将统计结果写入同一个 RoundResult。函数返回后统计重新起算，PodGroup 状态和已提交的绑定保留在 Cluster 中。一个 Session 可以处理多个 Job，每个需要试分配的 Job 单独使用一个 Statement。
+
+```cpp
+controller.submit({"train", 2, 2, {2}});
+controller.sync();                    // 创建 Pending PodGroup
+auto first = scheduler.run_round();   // 入队，尚无 Task
+controller.sync();                    // 创建两个 Worker
+auto second = scheduler.run_round();  // 尝试成组分配
+```
+
+实验从 3 卡和 1 卡两台机器开始。每个 Worker 必须在一台机器上获得 2 卡。
+
+| 轮次 | 进入本轮前的变化 | 新入队 Job | 新绑定 Task | 回滚 Task | 剩余 GPU |
+|---|---|---:|---:|---:|---:|
+| 1 | train 已有 PodGroup | 1 | 0 | 0 | 4 |
+| 2 | Controller 创建了两个 Worker | 0 | 0 | 1 | 4 |
+| 3 | 新增 2 卡节点，另一个作业 other 提交并完成首次调谐 | 1 | 2 | 0 | 2 |
+| 4 | 暂不调用 Controller | 0 | 0 | 0 | 2 |
+
+第二轮试放一个 Worker 后，两台机器各剩 1 卡，另一个 Worker 无处可放。Statement 撤销试分配。第三轮 other 只完成入队，绑定的两个 Worker 都属于 train。第四轮表明 Scheduler 不会替 Controller 创建 Worker。
+
+旧入口 run_once 仅用于 First Fit 对照。enqueue_once 和 run_once_gang 分别独立执行单阶段实验。完整轮次请使用 run_round。
+
+对照 Volcano 的 pkg/scheduler/scheduler.go 中 Scheduler.runOnce，关注 OpenSession、action.Execute(ssn) 和 CloseSession。真实框架在 pkg/scheduler/framework/session.go 的 openSession 中调用 Snapshot。当前 C++ 模型直接访问单线程内存集群，没有快照隔离、插件注册或独立写回阶段。

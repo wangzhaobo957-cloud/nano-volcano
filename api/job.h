@@ -25,16 +25,20 @@ public:
             throw std::invalid_argument("最低成员数应在 1 到副本数之间");
         }
 
-        // replicas 决定创建多少个 Task。min_available 留给成组调度时判断。
-        tasks_.reserve(spec.replicas);
-        for (int i = 0; i < spec.replicas; ++i) {
-            tasks_.emplace_back(spec.id + "-worker-" + std::to_string(i),
-                                spec.id, spec.per_worker);
-        }
     }
 
     const JobSpec& spec() const { return spec_; }
     const std::vector<Task>& tasks() const { return tasks_; }
+
+    bool activate_tasks() {//激活任务
+        if (!tasks_.empty()) return false;//如果任务已经激活了，就返回false
+        tasks_.reserve(spec_.replicas);
+        for (int i = 0; i < spec_.replicas; ++i) {
+            tasks_.emplace_back(spec_.id + "-worker-" + std::to_string(i),
+                                spec_.id, spec_.per_worker);
+        }
+        return true;
+    }
     // 将 Job 内的原任务交给 Node，绑定结果会保留在 Job 中。
     Task& task(std::size_t index) { return tasks_.at(index); }
 

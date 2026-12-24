@@ -12,8 +12,10 @@ int main() {
     JobController first_controller(first_fit_cluster);
     first_controller.submit({"gang-job", 2, 2, {2}});
     first_controller.sync();
+    assert(first_fit_cluster.activate_job_tasks("gang-job"));
 
     Scheduler first_fit(first_fit_cluster);
+    assert(first_controller.sync() == 0);
     assert(first_fit.run_once() == 1);
     const auto& partial_job = first_fit_cluster.jobs().at("gang-job");
     assert(partial_job.tasks()[0].status() == TaskStatus::Bound);
@@ -31,6 +33,7 @@ int main() {
 
     Scheduler gang(gang_cluster);
     assert(gang.enqueue_once() == 1);
+    assert(gang_controller.sync() == 0);
     assert(gang.run_once_gang() == 0);
     const auto& rejected = gang_cluster.jobs().at("gang-job");
     assert(rejected.tasks()[0].status() == TaskStatus::Pending);
@@ -47,6 +50,7 @@ int main() {
 
     Scheduler ready(ready_cluster);
     assert(ready.enqueue_once() == 1);
+    assert(ready_controller.sync() == 0);
     assert(ready.run_once_gang() == 2);
     const auto& ready_job = ready_cluster.jobs().at("ready-job");
     assert(ready_job.tasks()[0].status() == TaskStatus::Bound);

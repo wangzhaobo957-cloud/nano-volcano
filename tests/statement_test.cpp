@@ -10,6 +10,8 @@ int main() {
     JobController controller(cluster);
     controller.submit({"train", 1, 1, {4}});
     controller.sync();
+    cluster.enqueue("train");
+    controller.sync();
 
     Statement discarded(cluster);
     assert(discarded.allocate("train", 0, "node-a"));

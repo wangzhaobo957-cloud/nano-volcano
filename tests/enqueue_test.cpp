@@ -14,6 +14,7 @@ int main() {
 
     Scheduler scheduler(cluster);
     assert(scheduler.enqueue_once() == 1);
+    assert(controller.sync() == 0);
     assert(cluster.pod_groups().at("accepted").phase() == PodGroupPhase::InQueue);
     assert(cluster.pod_groups().at("waiting").phase() == PodGroupPhase::Pending);
     assert(cluster.jobs().at("accepted").tasks()[0].status() == TaskStatus::Pending);

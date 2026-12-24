@@ -43,6 +43,8 @@ Statement + GangReady
 
 第十二课
 拆出jobcontroller
+job_controller里面有调谐，有submit作业。
+现在cluster里面绑定了Node和job,podgroup
 
 
 

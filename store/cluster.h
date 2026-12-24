@@ -42,6 +42,11 @@ public:
         auto group = pod_groups_.find(job_id);
         return group == pod_groups_.end() ? nullptr : &group->second;
     }
+    // 激活作业的任务
+    bool activate_job_tasks(const std::string& job_id) {
+        auto job = jobs_.find(job_id);
+        return job != jobs_.end() && job->second.activate_tasks();
+    }
 
     int available_gpu() const {//返回集群中所有节点的可用gpu数量
         int total = 0;

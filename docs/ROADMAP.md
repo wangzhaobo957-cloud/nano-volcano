@@ -127,7 +127,7 @@ GangReady
 
 目标是让 Nano-Volcano 的生命周期更接近真实 Volcano。
 
-当前模型在 `Cluster::submit_job()` 中同时创建 Job、PodGroup 和 Task。后续拆分为明确的调谐步骤：
+早期模型在提交时创建全部对象。现在已经分开提交、创建 PodGroup 和激活 Task。
 
 | 课程 | 内容 |
 |---|---|
@@ -320,7 +320,7 @@ Statement
 Commit / Discard
 ```
 
-下一步是拆分 Job Controller，让 Job 提交、PodGroup 创建和 Task 激活成为独立步骤。
+已完成 JobController 拆分与 Session 基础版。见学习文档第 14 课，对应本路线第 25 项。下一步学习 Cluster Snapshot。
 
 ## 当前设计中的教学简化
 
@@ -330,7 +330,7 @@ Commit / Discard
 2. 当前没有 CPU、内存、GPU 型号和拓扑信息。
 3. 当前对象全部保存在进程内存中。
 4. 当前没有 API Server、Informer 和 WorkQueue。
-5. 当前 Task 在 Job 构造时创建，后续会拆到 Controller 的调谐流程。
+5. 当前 Session 引用实时 Cluster，尚未引入快照。
 6. 当前 Statement 会立即修改内存状态，再通过 Discard 回滚。
 7. 当前没有并发调度和多 Scheduler 协调。
 

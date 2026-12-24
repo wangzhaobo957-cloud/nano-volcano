@@ -11,6 +11,8 @@ int main() {
         .per_worker = Resource{.gpu = 4},
     });
     cluster.submit_job({"train-02", 1, 1, {4}});
+    assert(cluster.activate_job_tasks("train-01"));
+    assert(cluster.activate_job_tasks("train-02"));
 
     const Node& a = cluster.nodes().at("node-a");
     const Node& b = cluster.nodes().at("node-b");
