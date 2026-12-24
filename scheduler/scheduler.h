@@ -1,35 +1,35 @@
 #pragma once
 
-#include "api/pod_group.h"
-#include "scheduler/framework/statement.h"
-#include "store/cluster.h"
-#include "scheduler/framework/session.h"
-#include <cstddef>
+#include "scheduler/actions/allocate.h"
+#include "scheduler/actions/enqueue.h"
+#include <functional>
+#include <initializer_list>
 
-// First Fit 调度器：为每个 Pending Task 选择按名称排序后遇到的第一个可用节点。
 class Scheduler {
 public:
-    explicit Scheduler(Cluster& cluster) : cluster_(cluster) {}//构造函数，初始化集群引用
+    explicit Scheduler(Cluster& cluster) : cluster_(cluster) {}
 
-    // 主入口：同一轮调度共享一份上下文，Controller 在轮次之间执行。
+    // 默认顺序：先准入，再尝试成组分配。
     RoundResult run_round() {
-        Session session(cluster_);//创建一个session对象，用于存储当前轮次的上下文
-        enqueue(session);
-        allocate_gang(session);
+        return run_round({enqueue_, allocate_});
+    }
+
+    // 动作由调用方持有，调度器只在本轮借用它们。
+    RoundResult run_round(std::initializer_list<std::reference_wrapper<const Action>> actions) {
+        Session session(cluster_);
+        for (const Action& action : actions) {
+            action.execute(session);
+        }
         return session.result;
     }
 
     // 保留前几课的单阶段实验入口。
     std::size_t enqueue_once() {
-        Session session(cluster_);
-        enqueue(session);
-        return session.result.enqueued_jobs;
+        return run_round({enqueue_}).enqueued_jobs;
     }
 
     std::size_t run_once_gang() {
-        Session session(cluster_);
-        allocate_gang(session);
-        return session.result.bound_tasks;
+        return run_round({allocate_}).bound_tasks;
     }
 
     // 第七课的 First Fit 对照实验，跳过准入和成组检查。
@@ -61,69 +61,7 @@ public:
     }
 
 private:
-    // Enqueue 只做准入判断，不绑定任何 Task。这里用集群总空闲 GPU
-    // 作为第一版的准入条件，真正的节点放置仍由 Gang 阶段负责。
-    static void enqueue(Session& session) {
-        for (const auto& [job_id, job] : session.cluster.jobs()) {//遍历集群所有的job
-            const PodGroup* group = session.snapshot.pod_group(job_id);//从快照读取
-            if (group == nullptr || group->phase() != PodGroupPhase::Pending) {
-                continue;//如果作业对应的podgroup不存在，或者podgroup不是pending状态，跳过
-            }
-            const long long required =//计算作业的最低GPU需求
-                // 整组最低 GPU 需求
-                1LL * group->min_member() * job.spec().per_worker.gpu; // 整组最低 GPU 需求
-            if (required <= session.snapshot.available_gpu() &&
-                session.cluster.enqueue(job_id)) {//入队列的时改podgroup，入队成功后，podgroup的状态会变成inqueue
-                ++session.result.enqueued_jobs;//如果job入队成功，成功入队的job数量加1
-            }
-        }
-    }
-
-    // Gang Scheduling：只提交达到 PodGroup 最低成员数的临时分配。
-    static void allocate_gang(Session& session) {
-        for (const auto& [job_id, job] : session.cluster.jobs()) {//遍历集群所有的job
-            const PodGroup* group = session.snapshot.pod_group(job_id);
-            if (group == nullptr || group->phase() != PodGroupPhase::InQueue) {
-                continue;//如果作业对应的podgroup不存在，或者podgroup不是inqueue状态，跳过
-            }
-            int ready = 0;//已绑定的任务数量
-
-            for (std::size_t index = 0; index < job.tasks().size(); ++index) {
-                if (job.tasks()[index].status() == TaskStatus::Bound) {
-                    ++ready;//如果当前task是已绑定状态，已绑定的任务数量加1
-                }
-            }
-            if (group->ready(ready)) {
-                continue;//如果已绑定的任务数量大于等于最低成员数，跳过
-            }
-
-            Statement statement(session);
-            for (std::size_t index = 0;
-                 index < job.tasks().size() && !group->ready(ready);
-                 ++index) {
-                if (job.tasks()[index].status() != TaskStatus::Pending) {
-                    continue;
-                }
-
-                for (const auto& [node_name, node] : session.snapshot.nodes()) {
-                    if (!node.available().fits(job.tasks()[index].request())) {
-                        continue;
-                    }
-                    if (statement.allocate(job_id, index, node_name)) {
-                        ++ready;
-                    }
-                    break;
-                }
-            }
-
-            if (group->ready(ready)) {
-                session.result.bound_tasks += statement.commit();
-            } else {
-                session.result.rolled_back_tasks += statement.size();
-                statement.discard();
-            }
-        }
-    }
-
-    Cluster& cluster_;//集群，每个集群有一个调度器，调度器负责调度作业中的任务到节点上
+    Cluster& cluster_;
+    EnqueueAction enqueue_;
+    AllocateAction allocate_;
 };

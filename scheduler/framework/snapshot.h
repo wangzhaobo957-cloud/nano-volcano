@@ -13,6 +13,10 @@ public:
         auto it = pod_groups_.find(id);
         return it == pod_groups_.end() ? nullptr : &it->second;
     }
+    void mark_in_queue(const std::string& id) {
+        pod_groups_.at(id).mark_in_queue();
+    }
+
     int available_gpu() const {
         int total = 0;
         for (const auto& [name, node] : nodes_) total += node.available().gpu;

@@ -18,7 +18,7 @@ Nano-Volcano 是一个使用 C++20 编写的 GPU 调度教学项目。它参考�
 Resource → Node → Task → Job → Cluster → First Fit Scheduler → PodGroup / Gang Scheduling
 ```
 
-最新主线见[第 14 课](#session-round)，以下各课按实现顺序保留历史版本。
+最新主线见[第 16 课](#actions)，以下各课按实现顺序保留历史版本。
 
 ## 当前进度
 
@@ -401,3 +401,24 @@ Statement 同步更新 Snapshot 和真实 Cluster
 快照解决的是“本轮调度使用哪一份观察结果”。Session 创建后，外部新增节点不会改变它已经看到的节点集合。调度尝试成功时，Statement 同时在快照和真实 Cluster 中扣减资源，保证同一轮的后续 Job 不会重复选择已经被前一个 Job 占用的 GPU。Discard 时两边一起恢复。
 
 当前实现仍然是内存拷贝，不是 Kubernetes 中的并发一致性协议。真实 Volcano 在 `pkg/scheduler/framework/session.go` 的 `openSession()` 中调用 `schedulerCache.Snapshot()`，然后在 Session 内进行调度计算，最后通过更新器和 Cache 写回状态。
+
+
+<a id="actions"></a>
+
+## 第 16 课 · 把调度轮次拆成 Action
+
+如果想在准入和分配之间检查作业状态，应该改哪一段算法？打开 [action_test.cpp](../tests/action_test.cpp)，看测试如何把观察动作插在中间。
+
+```cpp
+auto first = scheduler.run_round({enqueue, check, allocate});
+```
+
+1. [Scheduler::run_round](../scheduler/scheduler.h) 创建一次 Session，按列表顺序调用每个动作。默认列表只有 Enqueue 和 Allocate。
+2. [Action](../scheduler/framework/action.h) 只约定 execute(Session&) 接口。引用让不同动作访问同一个 Session。
+3. [EnqueueAction](../scheduler/actions/enqueue.h) 检查最低 GPU 需求。成功后 Session 将 PodGroup 的 InQueue 状态同步到集群和本轮快照。
+4. 测试里的 CheckAdmission 已经看见 InQueue 和本轮新增的入队计数。此时 Worker 数量仍为零。
+5. [AllocateAction](../scheduler/actions/allocate.h) 读取快照内已有的 Worker，沿用 First Fit 和 Gang 检查。Controller 随后创建的 Worker 需要等下一轮重新取快照才参与分配。
+
+本轮动作自己产生的变化应当对后续动作可见。集群在快照创建后独立发生的变化要等下一轮读取。Statement 只能撤销自己成功预留的资源，重复分配失败不能删除已有绑定。
+
+对照 Volcano 的 pkg/scheduler/framework/interface.go 中 Action 和 pkg/scheduler/scheduler.go 中 runOnce。第一遍只读 Execute(ssn) 调用。Nano-Volcano 暂时通过 C++ 列表组合动作，尚未引入配置加载和插件注册。

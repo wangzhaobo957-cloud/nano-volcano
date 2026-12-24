@@ -52,7 +52,15 @@ job_controller里面有调谐，有submit作业。
 引入session,随着功能不断增加，调度步骤之间需要上下文的通信，所以需要session对象来保证一轮调度的协同工作
 
 
+15引入snapshot
+原有session里面写的是引用cluster，所以在一次调度的过程中他的状态会发生变化，导致观察的状态不稳定。
+现在statement里面会同时更新2份状态，一份是snapshot,一份是cluster
 
+
+16
+将action进行抽离，进行解耦
+因为原来入队列，申请资源都是调度器的一个    action，目前都写在schedule里面，但是如果以后我们想要实现新的action那么，schedule就会越来越
+臃肿，不便查看
 
 
 

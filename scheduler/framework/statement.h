@@ -15,8 +15,11 @@ public:
 
     bool allocate(const std::string& job_id, std::size_t task_index,
                   const std::string& node_name) {//申请资源能否成功
-        if (closed_ || !session_.snapshot.allocate(job_id, task_index, node_name) ||
-            !session_.cluster.allocate(job_id, task_index, node_name)) {
+        if (closed_ || !session_.snapshot.allocate(job_id, task_index, node_name)) {
+            return false;
+        }
+        // 只有本次成功预留了快照资源，才可以在写入失败时撤销它。
+        if (!session_.cluster.allocate(job_id, task_index, node_name)) {
             session_.snapshot.release(job_id, task_index);
             return false;//向集群申请资源
         }

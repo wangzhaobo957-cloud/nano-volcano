@@ -8,7 +8,7 @@ class JobController {
 public:
     explicit JobController(Cluster& cluster) : cluster_(cluster) {}//构造函数，一个controller对应一个cluster
 
-    bool submit(const JobSpec& spec) { return cluster_.submit_job(spec); }//提交作业
+    bool submit(const JobSpec& spec) { return cluster_.submit_job(spec); }//向集群提交作业
 
     // 扫描尚未拥有 PodGroup 的 Job，创建对应的 Pending PodGroup。
     std::size_t sync() {//一次调谐所有作业
