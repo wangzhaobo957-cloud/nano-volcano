@@ -48,6 +48,8 @@ job_controller里面有调谐，有submit作业。
 
 
 
+14
+引入session,随着功能不断增加，调度步骤之间需要上下文的通信，所以需要session对象来保证一轮调度的协同工作
 
 
 

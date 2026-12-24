@@ -1,0 +1,38 @@
+#pragma once
+
+#include "store/cluster.h"
+
+class ClusterSnapshot {
+public:
+    explicit ClusterSnapshot(const Cluster& source)
+        : nodes_(source.nodes()), jobs_(source.jobs()), pod_groups_(source.pod_groups()) {}
+
+    const std::map<std::string, Node>& nodes() const { return nodes_; }
+    const std::map<std::string, Job>& jobs() const { return jobs_; }
+    const PodGroup* pod_group(const std::string& id) const {
+        auto it = pod_groups_.find(id);
+        return it == pod_groups_.end() ? nullptr : &it->second;
+    }
+    int available_gpu() const {
+        int total = 0;
+        for (const auto& [name, node] : nodes_) total += node.available().gpu;
+        return total;
+    }
+    bool allocate(const std::string& job_id, std::size_t index, const std::string& node_name) {
+        auto job = jobs_.find(job_id);
+        auto node = nodes_.find(node_name);
+        if (job == jobs_.end() || node == nodes_.end() || index >= job->second.tasks().size()) return false;
+        return node->second.allocate(job->second.task(index));
+    }
+    bool release(const std::string& job_id, std::size_t index) {
+        auto job = jobs_.find(job_id);
+        if (job == jobs_.end() || index >= job->second.tasks().size()) return false;
+        Task& task = job->second.task(index);
+        auto node = nodes_.find(task.node_name());
+        return node != nodes_.end() && node->second.release(task);
+    }
+private:
+    std::map<std::string, Node> nodes_;
+    std::map<std::string, Job> jobs_;
+    std::map<std::string, PodGroup> pod_groups_;
+};

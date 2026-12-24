@@ -381,3 +381,23 @@ auto second = scheduler.run_round();  // 尝试成组分配
 旧入口 run_once 仅用于 First Fit 对照。enqueue_once 和 run_once_gang 分别独立执行单阶段实验。完整轮次请使用 run_round。
 
 对照 Volcano 的 pkg/scheduler/scheduler.go 中 Scheduler.runOnce，关注 OpenSession、action.Execute(ssn) 和 CloseSession。真实框架在 pkg/scheduler/framework/session.go 的 openSession 中调用 Snapshot。当前 C++ 模型直接访问单线程内存集群，没有快照隔离、插件注册或独立写回阶段。
+
+## 第 15 课：Cluster Snapshot
+
+文件：`scheduler/framework/snapshot.h`、`scheduler/framework/session.h`、`tests/snapshot_test.cpp`
+
+之前 Session 只保存 `Cluster&`，调度过程中读取的是实时集群。现在 Session 创建时复制节点、Job 和 PodGroup，得到一个 `ClusterSnapshot`。
+
+```text
+Session 创建
+    ↓
+Snapshot(Cluster)
+    ↓
+Enqueue / Allocate 读取 Snapshot
+    ↓
+Statement 同步更新 Snapshot 和真实 Cluster
+```
+
+快照解决的是“本轮调度使用哪一份观察结果”。Session 创建后，外部新增节点不会改变它已经看到的节点集合。调度尝试成功时，Statement 同时在快照和真实 Cluster 中扣减资源，保证同一轮的后续 Job 不会重复选择已经被前一个 Job 占用的 GPU。Discard 时两边一起恢复。
+
+当前实现仍然是内存拷贝，不是 Kubernetes 中的并发一致性协议。真实 Volcano 在 `pkg/scheduler/framework/session.go` 的 `openSession()` 中调用 `schedulerCache.Snapshot()`，然后在 Session 内进行调度计算，最后通过更新器和 Cache 写回状态。

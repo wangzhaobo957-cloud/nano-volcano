@@ -1,6 +1,6 @@
 #pragma once
 
-#include "store/cluster.h"
+#include "scheduler/framework/snapshot.h"
 #include <cstddef>
 
 // 一轮结束时只带走统计值，不保留指向集群对象的引用。
@@ -12,8 +12,9 @@ struct RoundResult {
 
 // 每轮创建一次，所有阶段共享。当前使用单线程实时视图，尚未复制集群快照。
 struct Session {
-    explicit Session(Cluster& source) : cluster(source) {}
+    explicit Session(Cluster& source) : cluster(source), snapshot(source) {}
 
-    Cluster& cluster;
-    RoundResult result;
+    Cluster& cluster;//引用，指向对应的cluster
+    ClusterSnapshot snapshot;
+    RoundResult result;//当前轮次的统计结果
 };

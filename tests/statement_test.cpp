@@ -13,7 +13,8 @@ int main() {
     cluster.enqueue("train");
     controller.sync();
 
-    Statement discarded(cluster);
+    Session discarded_session(cluster);
+    Statement discarded(discarded_session);
     assert(discarded.allocate("train", 0, "node-a"));
     assert(discarded.size() == 1);
     assert(cluster.nodes().at("node-a").available().gpu == 0);
@@ -23,7 +24,8 @@ int main() {
     assert(cluster.nodes().at("node-a").available().gpu == 4);
     assert(cluster.jobs().at("train").tasks()[0].status() == TaskStatus::Pending);
 
-    Statement committed(cluster);
+    Session committed_session(cluster);
+    Statement committed(committed_session);
     assert(committed.allocate("train", 0, "node-a"));
     assert(committed.commit() == 1);
     assert(committed.closed());

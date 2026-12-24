@@ -1,6 +1,6 @@
 #pragma once
 
-#include "store/cluster.h"
+#include "scheduler/framework/session.h"
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -11,11 +11,13 @@
 // allocate 会立即占用模拟集群资源，Discard 会按记录撤销它们。
 class Statement {
 public:
-    explicit Statement(Cluster& cluster) : cluster_(cluster) {}
+    explicit Statement(Session& session) : session_(session) {}
 
     bool allocate(const std::string& job_id, std::size_t task_index,
                   const std::string& node_name) {//申请资源能否成功
-        if (closed_ || !cluster_.allocate(job_id, task_index, node_name)) {
+        if (closed_ || !session_.snapshot.allocate(job_id, task_index, node_name) ||
+            !session_.cluster.allocate(job_id, task_index, node_name)) {
+            session_.snapshot.release(job_id, task_index);
             return false;//向集群申请资源
         }
         operations_.push_back(Operation{job_id, task_index});//记录操作
@@ -37,7 +39,8 @@ public:
             return;
         }
         for (auto it = operations_.rbegin(); it != operations_.rend(); ++it) {
-            cluster_.release(it->job_id, it->task_index);
+            session_.cluster.release(it->job_id, it->task_index);
+            session_.snapshot.release(it->job_id, it->task_index);
         }
         operations_.clear();
         closed_ = true;
@@ -52,7 +55,7 @@ private:
         std::size_t task_index;//任务索引
     };
 
-    Cluster& cluster_;//模拟集群资源
+    Session& session_;//本轮调度上下文
     std::vector<Operation> operations_;//操作记录
     bool closed_ = false;//是否关闭
 };

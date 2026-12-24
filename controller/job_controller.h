@@ -18,7 +18,7 @@ public:
                 cluster_.create_pod_group(job_id)) {
                 ++created;//创建成功
             }
-            const PodGroup* group = cluster_.pod_group(job_id);//获取作业对应的podgroup
+            const PodGroup* group = cluster_.pod_group(job_id);//获取作业对应的podgroup，但是这个时候podgroup的状态是pending    
             if (group != nullptr && group->phase() == PodGroupPhase::InQueue) {
                 cluster_.activate_job_tasks(job_id);//激活作业的任务
             }

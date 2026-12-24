@@ -13,7 +13,7 @@ public:
 
     // 主入口：同一轮调度共享一份上下文，Controller 在轮次之间执行。
     RoundResult run_round() {
-        Session session(cluster_);
+        Session session(cluster_);//创建一个session对象，用于存储当前轮次的上下文
         enqueue(session);
         allocate_gang(session);
         return session.result;
@@ -65,14 +65,15 @@ private:
     // 作为第一版的准入条件，真正的节点放置仍由 Gang 阶段负责。
     static void enqueue(Session& session) {
         for (const auto& [job_id, job] : session.cluster.jobs()) {//遍历集群所有的job
-            const PodGroup* group = session.cluster.pod_group(job_id);
+            const PodGroup* group = session.snapshot.pod_group(job_id);//从快照读取
             if (group == nullptr || group->phase() != PodGroupPhase::Pending) {
-                continue;
+                continue;//如果作业对应的podgroup不存在，或者podgroup不是pending状态，跳过
             }
-            const long long required =
+            const long long required =//计算作业的最低GPU需求
+                // 整组最低 GPU 需求
                 1LL * group->min_member() * job.spec().per_worker.gpu; // 整组最低 GPU 需求
-            if (required <= session.cluster.available_gpu() &&
-                session.cluster.enqueue(job_id)) {
+            if (required <= session.snapshot.available_gpu() &&
+                session.cluster.enqueue(job_id)) {//入队列的时改podgroup，入队成功后，podgroup的状态会变成inqueue
                 ++session.result.enqueued_jobs;//如果job入队成功，成功入队的job数量加1
             }
         }
@@ -80,23 +81,23 @@ private:
 
     // Gang Scheduling：只提交达到 PodGroup 最低成员数的临时分配。
     static void allocate_gang(Session& session) {
-        for (const auto& [job_id, job] : session.cluster.jobs()) {
-            const PodGroup* group = session.cluster.pod_group(job_id);
+        for (const auto& [job_id, job] : session.cluster.jobs()) {//遍历集群所有的job
+            const PodGroup* group = session.snapshot.pod_group(job_id);
             if (group == nullptr || group->phase() != PodGroupPhase::InQueue) {
-                continue;
+                continue;//如果作业对应的podgroup不存在，或者podgroup不是inqueue状态，跳过
             }
-            int ready = 0;
+            int ready = 0;//已绑定的任务数量
 
             for (std::size_t index = 0; index < job.tasks().size(); ++index) {
                 if (job.tasks()[index].status() == TaskStatus::Bound) {
-                    ++ready;
+                    ++ready;//如果当前task是已绑定状态，已绑定的任务数量加1
                 }
             }
             if (group->ready(ready)) {
-                continue;
+                continue;//如果已绑定的任务数量大于等于最低成员数，跳过
             }
 
-            Statement statement(session.cluster);
+            Statement statement(session);
             for (std::size_t index = 0;
                  index < job.tasks().size() && !group->ready(ready);
                  ++index) {
@@ -104,7 +105,7 @@ private:
                     continue;
                 }
 
-                for (const auto& [node_name, node] : session.cluster.nodes()) {
+                for (const auto& [node_name, node] : session.snapshot.nodes()) {
                     if (!node.available().fits(job.tasks()[index].request())) {
                         continue;
                     }
