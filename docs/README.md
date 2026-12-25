@@ -18,7 +18,7 @@ Nano-Volcano 是一个使用 C++20 编写的 GPU 调度教学项目。它参考�
 Resource → Node → Task → Job → Cluster → First Fit Scheduler → PodGroup / Gang Scheduling
 ```
 
-最新主线见[第 16 课](#actions)，以下各课按实现顺序保留历史版本。
+最新主线见[第 17 课](#commit)，以下各课按实现顺序保留历史版本。
 
 ## 当前进度
 
@@ -422,3 +422,28 @@ auto first = scheduler.run_round({enqueue, check, allocate});
 本轮动作自己产生的变化应当对后续动作可见。集群在快照创建后独立发生的变化要等下一轮读取。Statement 只能撤销自己成功预留的资源，重复分配失败不能删除已有绑定。
 
 对照 Volcano 的 pkg/scheduler/framework/interface.go 中 Action 和 pkg/scheduler/scheduler.go 中 runOnce。第一遍只读 Execute(ssn) 调用。Nano-Volcano 暂时通过 C++ 列表组合动作，尚未引入配置加载和插件注册。
+
+
+<a id="commit"></a>
+
+## 第 17 课 · 试排成功后，为什么还要重新校验？
+
+从 [提交冲突实验](../tests/commit_conflict_test.cpp) 开始。节点 a 和 b 各有 2 卡，train 的两个 Worker 各要 2 卡。试排时都能放下，提交前 other 用掉了 b。
+
+| 时刻 | 快照空闲卡数 | Cluster 空闲卡数 |
+|---|---:|---:|
+| 创建 Session | 4 | 4 |
+| train 完成两次试排 | 0 | 4 |
+| other 在真实集群占用 b | 0 | 2 |
+| train 提交失败，撤销本次操作 | 4 | 2 |
+| 创建下一轮 Session | 2 | 2 |
+
+沿着 [Statement](../scheduler/framework/statement.h) 的三个方法阅读。
+
+1. `allocate()` 只改工作快照，记录 Job ID、Task 下标和目标节点。此时 Cluster 中的 Task 仍是 Pending。
+2. `discard()` 释放自己的快照预留。未关闭的 Statement 在离开作用域时也会自动执行这一步。
+3. `commit()` 逐项调用 Cluster::allocate 重新检查任务状态与目标节点余量。a 成功、b 失败时，只撤销已经写入的 a，再丢弃两条快照预留。other 的绑定保留。成功时返回提交数，冲突时返回 0。
+
+回滚恢复到试排前的快照，外部变化等下一轮刷新。[AllocateAction](../scheduler/actions/allocate.h) 将因冲突撤销的预留计入 rolled_back_tasks。这里按预留次数统计，同一个 Task 在不同尝试中可以被重复计数。
+
+第 15 课中的分配双写从本课起改为延迟提交。Enqueue 仍同步更新两边的 PodGroup 阶段。实验用单线程顺序调用模拟冲突，不提供多线程原子性。对照 Volcano 的 pkg/scheduler/framework/statement.go，重点看 Allocate、Commit 和 Discard。真实 Volcano 提交分配还要通过 AddBindTask 进入异步绑定流程。

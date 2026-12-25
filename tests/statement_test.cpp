@@ -17,10 +17,17 @@ int main() {
     Statement discarded(discarded_session);
     assert(discarded.allocate("train", 0, "node-a"));
     assert(discarded.size() == 1);
-    assert(cluster.nodes().at("node-a").available().gpu == 0);
+    assert(discarded_session.snapshot.available_gpu() == 0);
+    assert(cluster.available_gpu() == 4);
 
     discarded.discard();
     assert(discarded.closed());
+    assert(discarded_session.snapshot.available_gpu() == 4);
+    {
+        Statement abandoned(discarded_session);
+        assert(abandoned.allocate("train", 0, "node-a"));
+    }
+    assert(discarded_session.snapshot.available_gpu() == 4);
     assert(cluster.nodes().at("node-a").available().gpu == 4);
     assert(cluster.jobs().at("train").tasks()[0].status() == TaskStatus::Pending);
 
@@ -29,6 +36,8 @@ int main() {
     assert(committed.allocate("train", 0, "node-a"));
     assert(committed.commit() == 1);
     assert(committed.closed());
+    assert(committed.commit() == 0);
+    assert(!committed.allocate("train", 0, "node-a"));
     assert(cluster.nodes().at("node-a").available().gpu == 0);
     committed.discard();
     assert(cluster.nodes().at("node-a").available().gpu == 0);

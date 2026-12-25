@@ -4,16 +4,18 @@
 #include <iostream>
 
 int main() {
-    Cluster cluster;
-    JobController controller(cluster);
-    Scheduler scheduler(cluster);
-    cluster.add_node("a", {3});
-    cluster.add_node("b", {1});
-    controller.submit({"train", 2, 2, {2}});
-    controller.sync();
+    Cluster cluster;//集群
+    JobController controller(cluster);//作业控制器
+    Scheduler scheduler(cluster);//调度器
+    cluster.add_node("a", {3});//添加节点a，有3个gpu
+    cluster.add_node("b", {1});//添加节点b，有1个gpu
+    //向控制器提交job
+    controller.submit({"train", 2, 2, {2}});//提交作业train，每个任务2个gpu，2个任务
+    //控制器进行一次调谐。
+    controller.sync();//同步作业控制器，确保作业提交完成
 
     // 第一轮只完成准入。此时只有 PodGroup，尚无 Worker。
-    auto first = scheduler.run_round();
+    auto first = scheduler.run_round();//运行第一次调度
     assert(first.enqueued_jobs == 1 && first.bound_tasks == 0);
     assert(first.rolled_back_tasks == 0 && cluster.jobs().at("train").tasks().empty());
     assert(cluster.pod_group("train")->phase() == PodGroupPhase::InQueue);

@@ -25,6 +25,7 @@ struct Session {//会话对象
     }
 
     Cluster& cluster;//引用，指向对应的cluster
-    ClusterSnapshot snapshot;
-    RoundResult result;//当前轮次的统计结果
+    ClusterSnapshot snapshot;//当前轮次的快照
+    // 一轮结束时只带走统计值，不保留指向集群对象的引用。
+       RoundResult result;//当前轮次的统计结果
 };

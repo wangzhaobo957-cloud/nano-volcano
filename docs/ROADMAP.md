@@ -320,7 +320,7 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。下一步学习 Plugin 接口。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。下一步学习 Plugin 接口。
 
 ## 当前设计中的教学简化
 
@@ -330,8 +330,8 @@ Commit / Discard
 2. 当前没有 CPU、内存、GPU 型号和拓扑信息。
 3. 当前对象全部保存在进程内存中。
 4. 当前没有 API Server、Informer 和 WorkQueue。
-5. Session 复制集群快照，调度动作同步更新内存集群和快照。
-6. 当前 Statement 会立即修改内存状态，再通过 Discard 回滚。
+5. Session 复制集群快照，准入阶段同步更新两份 PodGroup 状态。
+6. Statement 在快照试排，提交时逐项校验，失败后撤销本次已写入的绑定。
 7. 当前没有并发调度和多 Scheduler 协调。
 
 这些简化服务于学习顺序，不代表真实 Volcano 的完整实现。

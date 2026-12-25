@@ -2,63 +2,87 @@
 
 #include "scheduler/framework/session.h"
 #include <cstddef>
-#include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
-// Statement 保存一轮调度中已经尝试的分配。
-// allocate 会立即占用模拟集群资源，Discard 会按记录撤销它们。
+// 一个 Statement 拥有一组快照预留。Session 必须比它活得更久。
 class Statement {
 public:
     explicit Statement(Session& session) : session_(session) {}
+    Statement(const Statement&) = delete;
+    Statement& operator=(const Statement&) = delete;
+    ~Statement() { discard(); } // 提前退出且未提交时也归还预留
 
+    // 试排只改快照。记录目标节点，提交时要在同一节点重新校验。
     bool allocate(const std::string& job_id, std::size_t task_index,
-                  const std::string& node_name) {//申请资源能否成功
-        if (closed_ || !session_.snapshot.allocate(job_id, task_index, node_name)) {
-            return false;
+                  const std::string& node_name) {
+        if (closed_) return false;
+        operations_.push_back({job_id, task_index, node_name});
+        try {
+            if (session_.snapshot.allocate(job_id, task_index, node_name)) {
+                return true;
+            }
+        } catch (...) {
+            operations_.pop_back();
+            throw;
         }
-        // 只有本次成功预留了快照资源，才可以在写入失败时撤销它。
-        if (!session_.cluster.allocate(job_id, task_index, node_name)) {
-            session_.snapshot.release(job_id, task_index);
-            return false;//向集群申请资源
-        }
-        operations_.push_back(Operation{job_id, task_index});//记录操作
-        return true;
+        operations_.pop_back();
+        return false;
     }
 
-    // 满足 Gang 条件时保留所有已记录的分配。
+    // 单线程模型中逐个写入。任一绑定失败，撤销本次已写入的部分。
     std::size_t commit() {
-        if (closed_) {
+        if (closed_) return 0;
+        std::size_t applied = 0;
+        try {
+            for (const auto& op : operations_) {
+                if (!session_.cluster.allocate(op.job_id, op.task_index, op.node_name)) {
+                    break;
+                }
+                ++applied;
+            }
+        } catch (...) {
+            rollback_commit(applied);
+            throw;
+        }
+        if (applied != operations_.size()) {
+            rollback_commit(applied);
             return 0;
         }
         closed_ = true;
-        return operations_.size();
+        return applied;
     }
 
-    // 不满足 Gang 条件时撤销本 Statement 的全部分配。
+    // Gang 门槛未满足时，真实集群尚未写入，只需撤销快照预留。
     void discard() {
-        if (closed_) {
-            return;
-        }
+        if (closed_) return;
         for (auto it = operations_.rbegin(); it != operations_.rend(); ++it) {
-            session_.cluster.release(it->job_id, it->task_index);
             session_.snapshot.release(it->job_id, it->task_index);
         }
         operations_.clear();
         closed_ = true;
     }
 
-    bool closed() const { return closed_; }//是否关闭
-    std::size_t size() const { return operations_.size(); }//操作记录大小
+    bool closed() const { return closed_; }
+    std::size_t size() const { return operations_.size(); }
 
 private:
-    struct Operation {//操作记录
-        std::string job_id;//作业 ID
-        std::size_t task_index;//任务索引
+    struct Operation {
+        std::string job_id;
+        std::size_t task_index;
+        std::string node_name;
     };
 
-    Session& session_;//本轮调度上下文
-    std::vector<Operation> operations_;//操作记录
-    bool closed_ = false;//是否关闭
+    void rollback_commit(std::size_t applied) {
+        // 失败的那一项可能已被别人绑定，不能释放它。
+        while (applied > 0) {
+            const auto& op = operations_[--applied];
+            session_.cluster.release(op.job_id, op.task_index);
+        }
+        discard();
+    }
+
+    Session& session_;
+    std::vector<Operation> operations_;
+    bool closed_ = false;
 };

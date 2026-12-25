@@ -22,7 +22,11 @@ int main() {
     Statement statement(session);
     assert(statement.allocate("train", 0, "node-a"));
     assert(session.snapshot.available_gpu() == 2);
+    assert(cluster.nodes().at("node-a").available().gpu == 4);
+    assert(cluster.jobs().at("train").tasks()[0].status() == TaskStatus::Pending);
+    assert(statement.commit() == 1);
     assert(cluster.nodes().at("node-a").available().gpu == 2);
-    statement.commit();
-    std::cout << "Cluster Snapshot 隔离与同步分配测试通过\n";
+    assert(cluster.nodes().at("node-b").available().gpu == 8);
+
+    std::cout << "Cluster Snapshot 隔离与延迟提交测试通过\n";
 }

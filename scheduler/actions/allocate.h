@@ -42,11 +42,15 @@ public:
                 }
             }
 
+            // 达到门槛后，提交仍可能因实时资源变化而失败。
+            const auto reserved = statement.size();
             if (group->ready(ready)) {
-                session.result.bound_tasks += statement.commit();
+                const auto committed = statement.commit();
+                session.result.bound_tasks += committed;
+                session.result.rolled_back_tasks += reserved - committed;
             } else {
-                session.result.rolled_back_tasks += statement.size();
                 statement.discard();
+                session.result.rolled_back_tasks += reserved;
             }
         }
     }
