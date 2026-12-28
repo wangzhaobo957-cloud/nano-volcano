@@ -11,7 +11,7 @@ public:
 
     // 默认顺序：先准入，再尝试成组分配。
     RoundResult run_round() {
-        return run_round({enqueue_, allocate_});
+        return run_round({enqueue_, allocate_});//默认顺序：先准入，再尝试成组分配。
     }
 
     // 动作由调用方持有，调度器只在本轮借用它们。
