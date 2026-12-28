@@ -7,6 +7,6 @@
 class SpreadNodeOrderPlugin final : public NodeOrderPlugin {
 public:
     int score(const Task& task, const Node& node) const override {
-        return node.available().gpu - task.request().gpu;
+        return remaining_resource_ratio_score(task, node);
     }
 };

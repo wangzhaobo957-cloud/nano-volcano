@@ -6,16 +6,17 @@
 #include <cstddef>
 #include <map>
 #include <string>
+#include <unordered_map>
 
 // 集群统一保存节点和作业。调用者指定目标节点，Cluster 负责找到对应的对象。
 class Cluster {
 public:
     // 同名节点或同 ID 作业已存在时，保留原对象及其分配记录。
-    bool add_node(const std::string& name, Resource capacity) {
-        return nodes_.try_emplace(name, name, capacity).second;
+    bool add_node(const std::string& name, Resource capacity,
+                  const std::string& gpu_type = "generic",
+                  std::unordered_map<std::string, std::string> labels = {}) {
+        return nodes_.try_emplace(name, name, capacity, gpu_type, std::move(labels)).second;
     }
-
-    bool add_node(const std::string& name, Resource capacity, const std::string& gpu_type) { return nodes_.try_emplace(name, name, capacity, gpu_type).second; }
 
     bool submit_job(const JobSpec& spec) {
         if (jobs_.find(spec.id) != jobs_.end()) {
@@ -51,9 +52,16 @@ public:
     }
 
     int available_gpu() const {//返回集群中所有节点的可用gpu数量
-        int total = 0;
+        return available_resource().gpu;
+    }
+
+    Resource available_resource() const {
+        Resource total;
         for (const auto& [name, node] : nodes_) {
-            total += node.available().gpu;
+            const Resource available = node.available();
+            total.gpu += available.gpu;
+            total.cpu += available.cpu;
+            total.memory += available.memory;
         }
         return total;
     }

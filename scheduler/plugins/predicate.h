@@ -9,10 +9,17 @@ public:
     virtual bool fits(const Task& task, const Node& node) const = 0;
 };
 
+class ResourcePredicatePlugin final : public PredicatePlugin {
+public:
+    bool fits(const Task& task, const Node& node) const override {
+        return node.available().fits(task.request());
+    }
+};
+
 class GpuTypePredicatePlugin final : public PredicatePlugin {
 public:
     bool fits(const Task& task, const Node& node) const override {
-        return node.available().fits(task.request()) &&
+        return ResourcePredicatePlugin{}.fits(task, node) &&
                (task.gpu_type() == "generic" || task.gpu_type() == node.gpu_type());
     }
 };

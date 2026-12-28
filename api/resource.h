@@ -1,11 +1,18 @@
 #pragma once
 
-// 一份资源，第一版只统计整张 GPU。
+// 一份节点或任务资源。CPU、内存和 GPU 使用教学模型中的整数单位。
 struct Resource {
     int gpu = 0;
+    int cpu = 0;
+    int memory = 0;
 
-    // 调度器筛选节点时，用可用资源检查申请量，不扣减 GPU。
+    bool non_negative() const {
+        return gpu >= 0 && cpu >= 0 && memory >= 0;
+    }
+
+    // 调度器筛选节点时，同时检查所有资源，不修改当前对象。
     bool fits(const Resource& request) const {
-        return request.gpu >= 0 && request.gpu <= gpu;
+        return request.non_negative() && request.gpu <= gpu &&
+               request.cpu <= cpu && request.memory <= memory;
     }
 };

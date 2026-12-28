@@ -7,6 +7,6 @@
 class BinpackNodeOrderPlugin final : public NodeOrderPlugin {
 public:
     int score(const Task& task, const Node& node) const override {
-        return -(node.available().gpu - task.request().gpu);//返回剩余GPU数量最多的节点
+        return -remaining_resource_ratio_score(task, node);
     }
 };

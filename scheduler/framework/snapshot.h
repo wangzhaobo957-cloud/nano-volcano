@@ -18,8 +18,16 @@ public:
     }
 
     int available_gpu() const {
-        int total = 0;
-        for (const auto& [name, node] : nodes_) total += node.available().gpu;
+        return available_resource().gpu;
+    }
+    Resource available_resource() const {
+        Resource total;
+        for (const auto& [name, node] : nodes_) {
+            const Resource available = node.available();
+            total.gpu += available.gpu;
+            total.cpu += available.cpu;
+            total.memory += available.memory;
+        }
         return total;
     }
     bool allocate(const std::string& job_id, std::size_t index, const std::string& node_name) {

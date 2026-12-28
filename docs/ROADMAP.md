@@ -29,13 +29,14 @@ flowchart TB
     D["第四阶段\nJob Controller"]
     E["第五阶段\nScheduler Framework"]
     F["第六阶段\nGPU 调度策略"]
-    G["第七阶段\n多租户资源管理"]
-    H["第八阶段\n抢占和回收"]
-    I["第九阶段\n任务运行和状态反馈"]
-    J["第十阶段\n可视化"]
-    K["第十一阶段\n接入 Kubernetes"]
+    G["第七阶段\n多资源调度"]
+    H["第八阶段\n多租户资源管理"]
+    I["第九阶段\n抢占和回收"]
+    J["第十阶段\n任务运行和状态反馈"]
+    K["第十一阶段\n可视化"]
+    L["第十二阶段\n接入 Kubernetes"]
 
-    A --> B --> C --> D --> E --> F --> G --> H --> I --> J --> K
+    A --> B --> C --> D --> E --> F --> G --> H --> I --> J --> K --> L
 ```
 
 ## 第一阶段：建立资源模型
@@ -200,7 +201,22 @@ scheduler.close_session(session);
 - 节点标签
 - GPU、CPU、内存联合判断
 
-## 第七阶段：实现多队列和多租户
+## 第七阶段：实现多资源调度
+
+目标是让一个 Task 同时申请 GPU、CPU 和内存，并让 Predicate、Enqueue 和 NodeOrder 共同使用多资源模型。
+
+| 课程 | 内容 | Nano-Volcano | Volcano 对照 |
+|---|---|---|---|
+| 39 | Resource 扩展 | `api/resource.h` | `pkg/scheduler/api/resource_info.go` |
+| 40 | Node 多资源余量 | `Node::available()` | `pkg/scheduler/api/node_info.go` |
+| 41 | 多资源 Predicate | `ResourcePredicatePlugin` | `pkg/scheduler/plugins/predicates` |
+| 42 | 多资源 Binpack | `BinpackNodeOrderPlugin` | `pkg/scheduler/plugins/nodeorder` |
+| 43 | 多资源 Spread | `SpreadNodeOrderPlugin` | `pkg/scheduler/plugins/nodeorder` |
+| 44 | 多资源碎片实验 | `tests/multiresource_test.cpp` | Predicate 与 NodeOrder 组合 |
+
+阶段 7 已完成。Nano-Volcano 当前使用整数资源和归一化剩余比例，真实 Volcano 使用 Kubernetes resource.Quantity 并支持更多资源类型。
+
+## 第八阶段：实现多队列和多租户
 
 目标是理解多个团队如何共享 GPU 集群。
 
@@ -216,7 +232,7 @@ scheduler.close_session(session);
 
 重点观察一个队列空闲时其他队列是否可以借用资源，以及多个队列同时有任务时如何分配。
 
-## 第八阶段：实现 Reclaim 和 Preemption
+## 第九阶段：实现 Reclaim 和 Preemption
 
 目标是理解资源借用和高优先级任务抢占。
 
@@ -229,7 +245,7 @@ scheduler.close_session(session);
 | 50 | Gang 作业抢占 | 组合资源处理 |
 | 51 | 抢占和回收实验 | 完整场景 |
 
-## 第九阶段：实现任务运行和状态反馈
+## 第十阶段：实现任务运行和状态反馈
 
 目标是补齐从调度成功到作业完成的生命周期。
 
@@ -252,7 +268,7 @@ Job Pending → PodGroup InQueue → Task Bound → Task Running
     → Task Succeeded → Job Completed → 释放 GPU
 ```
 
-## 第十阶段：可视化调度过程
+## 第十一阶段：可视化调度过程
 
 目标是把调度决策展示出来。
 
@@ -267,7 +283,7 @@ Job Pending → PodGroup InQueue → Task Bound → Task Running
 - 回滚展示
 - 资源释放展示
 
-## 第十一阶段：接入真实 Kubernetes
+## 第十二阶段：接入真实 Kubernetes
 
 最后再接入 Kubernetes，理解 Nano-Volcano 和生产级 Volcano 的工程差异。
 
@@ -320,14 +336,14 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread 和 GPU 碎片对比实验。下一步可以进入多资源评分或 GPU 型号与节点标签的组合过滤。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤和阶段 7 多资源调度。下一步进入阶段 8 的多队列与多租户。
 
 ## 当前设计中的教学简化
 
 以下内容是有意做出的简化，后续会逐步补齐：
 
-1. 当前只支持整张 GPU 数量，不管理具体 GPU UUID。
-2. 当前没有 CPU、内存和 GPU 拓扑信息。GPU 型号已经加入最小 Predicate 实验。
+1. 当前使用整数资源量，不管理具体 GPU UUID、Kubernetes resource.Quantity 或设备拓扑。
+2. GPU、CPU 和内存已经加入最小多资源模型，GPU 拓扑信息仍未实现。
 3. 当前对象全部保存在进程内存中。
 4. 当前没有 API Server、Informer 和 WorkQueue。
 5. Session 复制集群快照，准入阶段同步更新两份 PodGroup 状态。

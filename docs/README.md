@@ -569,3 +569,91 @@ Spread：
 ```
 
 测试通过 `Session`、`EnqueueAction`、`AllocateAction`、`PredicatePlugin` 和两种 `NodeOrderPlugin` 运行完整路径。Nano-Volcano 仍然是单线程内存模型，真实 Volcano 还要处理多个调度轮次、任务状态变化、抢占和其他资源维度。
+
+## 第 24 课：组合多个 Predicate
+
+文件：`scheduler/plugins/and_predicate.h`、`tests/and_predicate_test.cpp`
+
+一个节点通常需要同时满足多条规则。比如 GPU 型号必须是 H100，同时可用 GPU 至少达到某个门槛。把这些规则全部写进一个大型 Predicate 会让规则难以替换，因此增加 `AndPredicatePlugin` 负责组合多个已有 Predicate。
+
+它的逻辑很简单：依次调用每个子 Predicate，任何一个失败就排除节点，全部通过才进入 NodeOrder 阶段。
+
+测试中有三个节点：
+
+| 节点 | GPU 型号 | 容量 | 结果 |
+|---|---|---:|---|
+| small-h100 | H100 | 2 | 容量规则失败 |
+| large-a100 | A100 | 8 | 型号规则失败 |
+| large-h100 | H100 | 8 | 两条规则都通过 |
+
+任务申请 2 张 GPU，最终只能选择 `large-h100`。
+
+```text
+Task
+  ↓
+GpuTypePredicate ─┐
+                  ├── AndPredicate ── 通过 ──> NodeOrder
+CapacityPredicate ┘
+                  └── 任一失败 ──────> 排除
+```
+
+真实 Volcano 的 Predicate 通常由框架注册并在节点过滤阶段共同参与。Nano-Volcano 这里使用 C++ 组合对象表达同样的依赖关系，仍然没有引入 Kubernetes 标签、CPU 和内存字段。
+
+## 第 25 课：Node Label Predicate
+
+文件：`api/node.h`、`store/cluster.h`、`scheduler/plugins/label_predicate.h`、`tests/label_predicate_test.cpp`
+
+GPU 型号只能表达硬件差异。实际集群还需要用标签描述节点池、可用区域或租户专属资源池。现在 `Node` 保存一个字符串键值标签表，`Cluster::add_node()` 可以在创建节点时写入标签。
+
+`NodeLabelPredicatePlugin` 接收一个键和值，只允许标签完全匹配的节点通过。它可以和 GPU 型号 Predicate 通过 `AndPredicatePlugin` 组合，形成“型号正确并且属于 training 池”的过滤条件。
+
+```cpp
+cluster.add_node("training", {8}, "H100", {{"pool", "training"}});
+NodeLabelPredicatePlugin pool("pool", "training");
+```
+
+真实 Volcano 会从 Kubernetes Node 对象的 labels、annotations 和资源信息构造调度器中的 NodeInfo。Nano-Volcano 只保存最小的字符串标签，并采用精确键值匹配，暂不支持标签表达式、拓扑层级或动态更新。
+
+## 第 26 课：阶段 7 多资源调度
+
+文件：`api/resource.h`、`api/node.h`、`api/task.h`、`api/job.h`、`scheduler/plugins/predicate.h`、`scheduler/plugins/node_order.h`、`tests/multiresource_test.cpp`
+
+前面的课程只统计 GPU。阶段 7 把资源模型扩展为 GPU、CPU 和内存三个维度，并让同一条调度链路同时检查它们。
+
+### 资源模型
+
+`Resource` 现在保存三个整数资源量。`Resource::fits()` 只有在申请量非负，并且三个维度都不超过可用量时才返回 true。`Node::available()` 会从容量中扣除每个已分配 Task 的 GPU、CPU 和内存。
+
+```cpp
+Resource node_capacity{8, 32, 64};
+Resource task_request{2, 8, 16};
+node_capacity.fits(task_request); // true
+```
+
+`Cluster::available_resource()` 和 `ClusterSnapshot::available_resource()` 汇总三种资源。`EnqueueAction` 也使用三种资源计算 PodGroup 的最低成员需求，因此准入阶段不会只看 GPU 总量。
+
+### 节点过滤
+
+新增 `ResourcePredicatePlugin`，负责检查节点当前剩余资源是否满足 Task 请求。`GpuTypePredicatePlugin` 先调用它，再检查 GPU 型号。节点 GPU 足够、CPU 不足的情况会在 Predicate 阶段被排除。
+
+### 多资源节点评分
+
+不同资源的单位不能直接相加。8 张 GPU、32 个 CPU 和 64 GiB 内存的数值含义不同，所以本课先把任务实际申请的每个维度转换为“放置后剩余量占节点容量的比例”，再将比例相加。
+
+```text
+每个维度的剩余比例 × 1000
+            ↓
+      三个维度相加
+            ↓
+Binpack 取负数，Spread 保持正数
+```
+
+容量为 0 的维度不参与评分，这保证了之前 GPU-only 节点仍然可以使用。Binpack 选择综合剩余比例较低的节点，Spread 选择综合剩余比例较高的节点。
+
+测试覆盖三个层次：
+
+1. `Resource::fits()` 同时拒绝 GPU、CPU 或内存不足。
+2. `ResourcePredicatePlugin` 排除 GPU 足够但 CPU 不足的节点。
+3. 相同任务分别使用 Binpack 和 Spread，验证多资源比例会改变最终节点选择。
+
+真实 Volcano 的对应源码包括 `pkg/scheduler/api/resource_info.go` 中的 `Resource`、`Add`、`Sub` 和 `LessEqual`，`pkg/scheduler/api/node_info.go` 中的 `Allocatable`、`Used`、`Idle`，以及 `pkg/scheduler/plugins/predicates/predicates.go` 和 `pkg/scheduler/plugins/nodeorder/nodeorder.go`。真实实现使用 Kubernetes resource.Quantity 和更多资源类型，Nano-Volcano 使用整数模型来突出资源流转和插件边界。

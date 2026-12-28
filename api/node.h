@@ -9,24 +9,32 @@
 // 一台模拟计算节点。按任务 ID 保存分配记录，余量按需计算。
 class Node {
 public:
-    Node(const std::string& name, Resource capacity, std::string gpu_type = "generic")
-        : name_(name), gpu_type_(std::move(gpu_type)), capacity_(capacity) {
+    Node(const std::string& name, Resource capacity, std::string gpu_type = "generic",
+         std::unordered_map<std::string, std::string> labels = {})
+        : name_(name), gpu_type_(std::move(gpu_type)), capacity_(capacity), labels_(std::move(labels)) {
         if (name.empty()) {
             throw std::invalid_argument("节点名称不能为空");
         }
-        // 检查容量是否为负数
-        if (capacity.gpu < 0) {
-            throw std::invalid_argument("GPU 总量不能为负数");
+        if (!capacity.non_negative()) {
+            throw std::invalid_argument("节点资源容量不能为负数");
         }
         if (gpu_type_.empty()) throw std::invalid_argument("GPU 型号不能为空");
     }
 
     const std::string& gpu_type() const { return gpu_type_; }
+    const Resource& capacity() const { return capacity_; }
+
+    bool has_label(const std::string& key, const std::string& value) const {
+        const auto label = labels_.find(key);
+        return label != labels_.end() && label->second == value;
+    }
 
     Resource available() const {//可用资源
         Resource free = capacity_;
         for (const auto& [task_id, allocated] : allocations_) {
             free.gpu -= allocated.gpu;
+            free.cpu -= allocated.cpu;
+            free.memory -= allocated.memory;
         }
         return free;
     }
@@ -64,5 +72,6 @@ private:
     std::string name_;//名称
     std::string gpu_type_;//GPU型号
     Resource capacity_; // 容量
+    std::unordered_map<std::string, std::string> labels_;//节点标签
     std::unordered_map<std::string, Resource> allocations_;//已分配资源
 };

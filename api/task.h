@@ -22,8 +22,8 @@ public:
         if (id.empty() || job_id.empty()) {
             throw std::invalid_argument("任务 ID 和作业 ID 不能为空");
         }
-        if (request.gpu < 0) {
-            throw std::invalid_argument("申请的 GPU 数量不能为负数");
+        if (!request.non_negative()) {
+            throw std::invalid_argument("申请的资源数量不能为负数");
         }
         if (gpu_type_.empty()) throw std::invalid_argument("GPU 型号不能为空");
     }
