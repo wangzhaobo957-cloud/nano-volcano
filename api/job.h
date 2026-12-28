@@ -30,7 +30,7 @@ public:
     const JobSpec& spec() const { return spec_; }
     const std::vector<Task>& tasks() const { return tasks_; }
 
-    bool activate_tasks() {//激活任务
+    bool activate_tasks() {//激活任务就是创建任务，放到job里
         if (!tasks_.empty()) return false;//如果任务已经激活了，就返回false
         tasks_.reserve(spec_.replicas);
         for (int i = 0; i < spec_.replicas; ++i) {

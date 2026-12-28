@@ -320,7 +320,7 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack 和 Spread Plugin。当前可以区分节点过滤、节点排序、GPU 聚集与 GPU 分散策略，下一步进行 GPU 碎片对比实验。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread 和 GPU 碎片对比实验。下一步可以进入多资源评分或 GPU 型号与节点标签的组合过滤。
 
 ## 当前设计中的教学简化
 

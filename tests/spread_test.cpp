@@ -7,18 +7,18 @@
 #include <iostream>
 
 int main() {
-    Cluster cluster;
-    cluster.add_node("large", {8});
-    cluster.add_node("small", {4});
+    Cluster cluster;//创建集群
+    cluster.add_node("large", {8});//添加large节点，有8张GPU
+    cluster.add_node("small", {4});//添加small节点，有4张GPU
 
     JobController controller(cluster);
     controller.submit({"train", 1, 1, {2}});
-    controller.sync();
-    cluster.enqueue("train");
-    controller.sync();
+    controller.sync();//为每个job创建podgroup   
+    cluster.enqueue("train");//将作业train加入队列
+    controller.sync();//激活Job的task
 
     GpuTypePredicatePlugin predicate;
-    SpreadNodeOrderPlugin spread;
+    SpreadNodeOrderPlugin spread;//插件
     Session session(cluster, nullptr, &predicate, &spread);
     AllocateAction allocate;
     allocate.execute(session);

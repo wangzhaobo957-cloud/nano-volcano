@@ -65,7 +65,7 @@ public:
             group->second.phase() != PodGroupPhase::Pending) {
             return false;
         }
-        group->second.mark_in_queue();
+        group->second.mark_in_queue();//将PodGroup标记为入队
         return true;
     }
 

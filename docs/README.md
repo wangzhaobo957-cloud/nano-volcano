@@ -547,3 +547,25 @@ Spread ：放置后剩余资源越多，分数越高
 ```
 
 真实 Volcano 中，节点排序策略由 nodeorder 相关插件参与调度决策。Nano-Volcano 将两种策略直接实现为 `NodeOrderPlugin`，便于在同一套 AllocateAction、Predicate 和 Statement 流程中替换算法。当前实验只比较 GPU 数量，尚未加入真实集群中的 CPU、内存、拓扑和多资源加权。
+
+## 第 23 课：GPU 碎片对比实验
+
+文件：`tests/fragmentation_test.cpp`
+
+这一课把 Binpack 和 Spread 放进同一个完整调度场景。集群有三台各 8 卡的节点，依次提交 4 卡、4 卡、4 卡和 6 卡任务。
+
+Binpack 会先集中放置三个 4 卡任务，最后仍有一台 8 卡节点可以容纳 6 卡任务，因此四个任务全部绑定。Spread 会把三个 4 卡任务分散到三台节点，每台只剩 4 卡，最后的 6 卡任务没有单个节点可以容纳，只能保持 Pending。
+
+这个实验的重要观察是：Spread 失败时集群仍有 12 张空闲 GPU，失败原因是资源被切成了三个 4 卡碎片。调度器判断大任务能否运行时，需要检查单节点可用资源，而不能只看集群总量。
+
+```text
+Binpack：
+8/8/8 → 4/8/8 → 0/8/8 → 0/4/8 → 0/4/2
+                                      6 卡任务成功
+
+Spread：
+8/8/8 → 4/8/8 → 4/4/8 → 4/4/4
+                                      6 卡任务等待
+```
+
+测试通过 `Session`、`EnqueueAction`、`AllocateAction`、`PredicatePlugin` 和两种 `NodeOrderPlugin` 运行完整路径。Nano-Volcano 仍然是单线程内存模型，真实 Volcano 还要处理多个调度轮次、任务状态变化、抢占和其他资源维度。
