@@ -13,7 +13,7 @@ public:
     // 扫描尚未拥有 PodGroup 的 Job，创建对应的 Pending PodGroup。
     std::size_t sync() {//一次调谐所有作业
         std::size_t created = 0;//创建的作业数量
-        for (const auto& [job_id, job] : cluster_.jobs()) {//遍历所有哈希作业
+        for (const auto& [job_id, job] : cluster_.jobs()) {//遍历集群所有的Job
             if (cluster_.pod_group(job_id) == nullptr &&
                 cluster_.create_pod_group(job_id)) {
                 ++created;//创建成功

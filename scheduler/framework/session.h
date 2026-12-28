@@ -55,8 +55,12 @@ struct Session {//会话对象
        RoundResult result;//当前轮次的统计结果
 
 private:
-    const JobReadyPlugin* ready_plugin_;
-    const PredicatePlugin* predicate_;
-    const NodeOrderPlugin* node_order_;
-    const QueueOrderPlugin* queue_order_;
+    const JobReadyPlugin* ready_plugin_;//作业就绪插件
+    // 作业就绪插件负责判断作业是否就绪，是否可以绑定任务。
+    const PredicatePlugin* predicate_;//任务是否符合节点资源的插件
+    // 任务是否符合节点资源的插件负责判断任务是否符合节点资源，是否可以绑定任务。
+    const NodeOrderPlugin* node_order_;//节点排序插件
+    // 节点排序插件负责根据任务和节点的资源情况，计算节点的分数，用于选择节点。
+    const QueueOrderPlugin* queue_order_;//队列排序插件
+    // 队列排序插件负责根据作业和队列的资源情况，计算队列的分数，用于选择队列。
 };

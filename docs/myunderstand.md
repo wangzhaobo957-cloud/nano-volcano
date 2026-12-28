@@ -70,7 +70,11 @@ job_controller里面有调谐，有submit作业。
 
 
 
+到现在为止，我们在调度器目录下创建了action,framework，plugins几个目录，我想问下这几个目录的名称该如何理解
+framework组织一轮调度该怎么运行，运行骨架
+RoundResult run_round() {
+    return run_round({enqueue_, allocate_});
+}
+调度动作action，这一轮执行哪些步骤，
 
-
-
-
+调度插件plugin,每个步骤采用什么判断和算法

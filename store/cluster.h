@@ -17,9 +17,9 @@ public:
         queues_.try_emplace("default", QueueSpec{"default"});
     }
 
-    bool create_queue(const QueueSpec& spec) {
+    bool create_queue(const QueueSpec& spec) {//创建队列
         if (spec.id.empty() || queues_.find(spec.id) != queues_.end()) return false;
-        queues_.try_emplace(spec.id, spec);
+        queues_.try_emplace(spec.id, spec);//插入一个队列
         return true;
     }
 

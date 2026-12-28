@@ -12,7 +12,7 @@ struct JobSpec {
     int replicas;//副本数
     int min_available;//最低成员数
     Resource per_worker;//每个副本申请的资源
-    std::string queue = "default";//所属队列
+    std::string queue = "default";//所属队列，job会绑定queue
 };
 
 // Job 保存整组任务的需求和实例。创建 Task 时还不选择节点。

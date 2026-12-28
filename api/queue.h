@@ -9,9 +9,9 @@
 // capability 中为 0 的维度表示该维度不设置硬上限，便于保留 default 队列。
 struct QueueSpec {
     std::string id;
-    Resource guarantee{};
-    Resource capability{};
-    int weight = 1;
+    Resource guarantee{};//队列的资源保证
+    Resource capability{};//队列的资源上限
+    int weight = 1;//队列的权重
 };
 
 class Queue {
@@ -65,6 +65,6 @@ private:
                (limit.memory == 0 || value.memory <= limit.memory);
     }
 
-    QueueSpec spec_;
-    Resource allocated_;
+    QueueSpec spec_;//队列的规格
+    Resource allocated_;//队列已分配的资源
 };
