@@ -459,3 +459,15 @@ auto first = scheduler.run_round({enqueue, check, allocate});
 回滚恢复到试排前的快照，外部变化等下一轮刷新。[AllocateAction](../scheduler/actions/allocate.h) 将因冲突撤销的预留计入 rolled_back_tasks。这里按预留次数统计，同一个 Task 在不同尝试中可以被重复计数。
 
 第 15 课中的分配双写从本课起改为延迟提交。Enqueue 仍同步更新两边的 PodGroup 阶段。实验用单线程顺序调用模拟冲突，不提供多线程原子性。对照 Volcano 的 pkg/scheduler/framework/statement.go，重点看 Allocate、Commit 和 Discard。真实 Volcano 提交分配还要通过 AddBindTask 进入异步绑定流程。
+
+## 第 19 课：Predicate Plugin
+
+文件：`scheduler/plugins/predicate.h`、`tests/predicate_test.cpp`
+
+AllocateAction 之前直接调用 `node.available().fits(task.request())`。现在节点是否适合 Task 由 PredicatePlugin 判断。
+
+默认实现 `GpuTypePredicatePlugin` 同时检查 GPU 数量和 GPU 型号。Task 的 `gpu_type` 为 `generic` 时表示不限制型号，指定 `A100` 或 `H100` 时只能选择同型号节点。
+
+Node 现在保存 `gpu_type`，Task 也保存自己的 GPU 型号需求。Session 提供 `predicate_fits(task, node)`，AllocateAction 只通过 Session 查询过滤结果。
+
+真实 Volcano 中对应的是 predicates 插件注册的过滤逻辑。Nano-Volcano 当前通过 C++ 接口注入单个 PredicatePlugin，下一步会将多个过滤规则组合起来，并抽出 NodeOrder Plugin 负责节点评分。

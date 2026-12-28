@@ -3,6 +3,7 @@
 #include "scheduler/actions/allocate.h"
 #include "scheduler/actions/enqueue.h"
 #include "scheduler/plugins/gang.h"
+#include "scheduler/plugins/predicate.h"
 #include <functional>
 #include <initializer_list>
 
@@ -66,4 +67,5 @@ private:
     EnqueueAction enqueue_;
     AllocateAction allocate_;
     GangPlugin gang_;
+    GpuTypePredicatePlugin predicate_;
 };

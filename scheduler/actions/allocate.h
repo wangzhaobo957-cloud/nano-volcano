@@ -32,7 +32,7 @@ public:
                 }
 
                 for (const auto& [node_name, node] : session.snapshot.nodes()) {
-                    if (!node.available().fits(job.tasks()[index].request())) {
+                    if (!session.predicate_fits(job.tasks()[index], node)) {
                         continue;
                     }
                     if (statement.allocate(job_id, index, node_name)) {

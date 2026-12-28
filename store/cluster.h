@@ -15,6 +15,8 @@ public:
         return nodes_.try_emplace(name, name, capacity).second;
     }
 
+    bool add_node(const std::string& name, Resource capacity, const std::string& gpu_type) { return nodes_.try_emplace(name, name, capacity, gpu_type).second; }
+
     bool submit_job(const JobSpec& spec) {
         if (jobs_.find(spec.id) != jobs_.end()) {
             return false;//作业已存在返回false
