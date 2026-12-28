@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scheduler/framework/snapshot.h"
+#include "scheduler/plugins/job_ready.h"
 #include <cstddef>
 
 // 一轮结束时只带走统计值，不保留指向集群对象的引用。
@@ -12,7 +13,8 @@ struct RoundResult {
 
 // 每轮创建一次，所有阶段共享。调度决策读取本轮快照。
 struct Session {//会话对象
-    explicit Session(Cluster& source) : cluster(source), snapshot(source) {}
+    explicit Session(Cluster& source, const JobReadyPlugin* ready_plugin = nullptr)
+        : cluster(source), snapshot(source), ready_plugin_(ready_plugin) {}
 
     // 准入成功后，同一轮后续动作也能看到新的 PodGroup 阶段。
     bool enqueue(const std::string& id) {
@@ -24,8 +26,16 @@ struct Session {//会话对象
         return true;
     }
 
+    bool job_ready(const Job& job, const PodGroup& group, int ready_members) const {
+        return ready_plugin_ ? ready_plugin_->ready(job, group, ready_members)
+                             : group.ready(ready_members);
+    }
+
     Cluster& cluster;//引用，指向对应的cluster
     ClusterSnapshot snapshot;//当前轮次的快照
     // 一轮结束时只带走统计值，不保留指向集群对象的引用。
        RoundResult result;//当前轮次的统计结果
+
+private:
+    const JobReadyPlugin* ready_plugin_;
 };

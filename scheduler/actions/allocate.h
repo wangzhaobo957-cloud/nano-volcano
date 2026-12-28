@@ -19,13 +19,13 @@ public:
                     ++ready;//如果当前task是已绑定状态，已绑定的任务数量加1
                 }
             }
-            if (group->ready(ready)) {
+            if (session.job_ready(job, *group, ready)) {
                 continue;//如果已绑定的任务数量大于等于最低成员数，跳过
             }
 
             Statement statement(session);
             for (std::size_t index = 0;
-                 index < job.tasks().size() && !group->ready(ready);
+                 index < job.tasks().size() && !session.job_ready(job, *group, ready);
                  ++index) {
                 if (job.tasks()[index].status() != TaskStatus::Pending) {
                     continue;
@@ -44,7 +44,7 @@ public:
 
             // 达到门槛后，提交仍可能因实时资源变化而失败。
             const auto reserved = statement.size();
-            if (group->ready(ready)) {
+            if (session.job_ready(job, *group, ready)) {
                 const auto committed = statement.commit();
                 session.result.bound_tasks += committed;
                 session.result.rolled_back_tasks += reserved - committed;

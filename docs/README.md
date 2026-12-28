@@ -402,6 +402,18 @@ Statement 同步更新 Snapshot 和真实 Cluster
 
 当前实现仍然是内存拷贝，不是 Kubernetes 中的并发一致性协议。真实 Volcano 在 `pkg/scheduler/framework/session.go` 的 `openSession()` 中调用 `schedulerCache.Snapshot()`，然后在 Session 内进行调度计算，最后通过更新器和 Cache 写回状态。
 
+## 第 18 课：引入 JobReady Plugin
+
+文件：`scheduler/plugins/job_ready.h`、`scheduler/plugins/gang.h`、`tests/plugin_test.cpp`
+
+之前 AllocateAction 直接调用 `PodGroup::ready()`，调度动作同时承担了流程和成组规则。现在将规则抽成 `JobReadyPlugin`。
+
+`GangPlugin` 实现当前的默认规则，仍然是 `ready_members >= min_member`。Session 持有一个可选的 Plugin 指针，AllocateAction 只调用 `session.job_ready(...)`，不再直接依赖 Gang 的判断实现。
+
+这对应真实 Volcano 的两步设计：Gang Plugin 在 `OnSessionOpen` 中通过 `AddJobReadyFn` 注册规则，Allocate 阶段通过 `ssn.JobReady(job)` 调用规则。Nano-Volcano 先用 C++ 虚函数和 Session 注入完成同样的依赖方向。
+
+测试中的 `AlwaysReadyPlugin` 和 `NeverReadyPlugin` 证明 AllocateAction 可以替换 JobReady 规则，而不需要修改 Action 本身。第一版只抽出了 JobReady 规则，节点过滤和节点排序将在后续课程中继续插件化。
+
 
 <a id="actions"></a>
 
