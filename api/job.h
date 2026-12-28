@@ -12,14 +12,15 @@ struct JobSpec {
     int replicas;//副本数
     int min_available;//最低成员数
     Resource per_worker;//每个副本申请的资源
+    std::string queue = "default";//所属队列
 };
 
 // Job 保存整组任务的需求和实例。创建 Task 时还不选择节点。
 class Job {
 public:
     explicit Job(const JobSpec& spec) : spec_(spec) {
-        if (spec.id.empty() || spec.replicas <= 0 || !spec.per_worker.non_negative()) {
-            throw std::invalid_argument("作业 ID 不能为空，副本数须为正，资源申请量不能为负");
+        if (spec.id.empty() || spec.queue.empty() || spec.replicas <= 0 || !spec.per_worker.non_negative()) {
+            throw std::invalid_argument("作业 ID 和 Queue 不能为空，副本数须为正，资源申请量不能为负");
         }
         if (spec.min_available < 1 || spec.min_available > spec.replicas) {
             throw std::invalid_argument("最低成员数应在 1 到副本数之间");

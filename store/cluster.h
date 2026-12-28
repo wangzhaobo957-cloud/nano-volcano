@@ -3,14 +3,26 @@
 #include "api/job.h"
 #include "api/node.h"
 #include "api/pod_group.h"
+#include "api/queue.h"
 #include <cstddef>
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 // 集群统一保存节点和作业。调用者指定目标节点，Cluster 负责找到对应的对象。
 class Cluster {
 public:
+    Cluster() {
+        queues_.try_emplace("default", QueueSpec{"default"});
+    }
+
+    bool create_queue(const QueueSpec& spec) {
+        if (spec.id.empty() || queues_.find(spec.id) != queues_.end()) return false;
+        queues_.try_emplace(spec.id, spec);
+        return true;
+    }
+
     // 同名节点或同 ID 作业已存在时，保留原对象及其分配记录。
     bool add_node(const std::string& name, Resource capacity,
                   const std::string& gpu_type = "generic",
@@ -19,7 +31,7 @@ public:
     }
 
     bool submit_job(const JobSpec& spec) {
-        if (jobs_.find(spec.id) != jobs_.end()) {
+        if (jobs_.find(spec.id) != jobs_.end() || queues_.find(spec.queue) == queues_.end()) {
             return false;//作业已存在返回false
         }
         jobs_.emplace(spec.id, spec);//添加作业
@@ -40,6 +52,12 @@ public:
     const std::map<std::string, Node>& nodes() const { return nodes_; }
     const std::map<std::string, Job>& jobs() const { return jobs_; }
     const std::map<std::string, PodGroup>& pod_groups() const { return pod_groups_; }
+    const std::map<std::string, Queue>& queues() const { return queues_; }
+
+    const Queue* queue(const std::string& id) const {
+        auto it = queues_.find(id);
+        return it == queues_.end() ? nullptr : &it->second;
+    }
 
     const PodGroup* pod_group(const std::string& job_id) const {//返回作业对应的PodGroup
         auto group = pod_groups_.find(job_id);
@@ -79,12 +97,18 @@ public:
 
     bool allocate(const std::string& job_id, std::size_t index,
                   const std::string& node_name) {//分配任务
+        auto job = jobs_.find(job_id);
         Task* task = find_task(job_id, index);
         auto node = nodes_.find(node_name);
-        if (!task || node == nodes_.end()) {
+        auto queue = job == jobs_.end() ? queues_.end() : queues_.find(job->second.spec().queue);
+        if (!task || node == nodes_.end() || queue == queues_.end() ||
+            !queue->second.can_allocate(task->request())) {
             return false;
         }
-        return node->second.allocate(*task);
+        if (!node->second.allocate(*task)) return false;
+        if (queue->second.allocate(task->request())) return true;
+        node->second.release(*task);
+        return false;
     }
 
     // Task 已记录它在哪台机器上，撤销时无需再次指定节点。
@@ -93,7 +117,11 @@ public:
         if (!task || task->status() != TaskStatus::Bound) {
             return false;
         }
-        return nodes_.at(task->node_name()).release(*task);
+        auto job = jobs_.find(job_id);
+        auto queue = job == jobs_.end() ? queues_.end() : queues_.find(job->second.spec().queue);
+        if (queue == queues_.end() || !queue->second.can_release(task->request())) return false;
+        if (!nodes_.at(task->node_name()).release(*task)) return false;
+        return queue->second.release(task->request());
     }
 
 private:
@@ -110,5 +138,6 @@ private:
     // 作业 ID 到作业的映射，避免在副本上更新绑定状态。
     std::map<std::string, Job> jobs_;//作业，集群中有哪些作业
     std::map<std::string, PodGroup> pod_groups_;//podgroup，集群中有哪些podgroup
+    std::map<std::string, Queue> queues_;//共享资源的队列
 };
 //解释，集群上面有节点和作业，一个作业可以有很多Task

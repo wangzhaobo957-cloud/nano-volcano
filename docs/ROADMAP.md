@@ -194,7 +194,7 @@ scheduler.close_session(session);
 
 重点实验是使用多个 8 卡节点，先提交多个 2 卡任务，再提交一个 8 卡任务，对比 Binpack 和 Spread 对 GPU 碎片的影响。
 
-后续增加：
+这一阶段已经完成：
 
 - GPU 型号
 - A100 和 H100 匹配
@@ -222,13 +222,13 @@ scheduler.close_session(session);
 
 | 课程 | 内容 | Volcano 对照 |
 |---|---|---|
-| 39 | Queue | `QueueInfo` |
-| 40 | Queue Guarantee | 资源保障 |
-| 41 | Queue Capability | 最大资源 |
-| 42 | Queue Weight | 队列权重 |
-| 43 | Proportion | 比例分配 |
-| 44 | DRF | 多资源公平调度 |
-| 45 | 多队列实验 | Proportion、DRF 插件 |
+| 45 | Queue | `api/queue.h`、`QueueInfo` |
+| 46 | Queue Guarantee | `QueueSpec::guarantee` |
+| 47 | Queue Capability | `QueueSpec::capability` |
+| 48 | Queue Weight | `QueueSpec::weight` |
+| 49 | Queue Order | `WeightedQueueOrderPlugin` |
+| 50 | Queue 资源记账 | `Cluster`、`ClusterSnapshot` |
+| 51 | 多队列实验 | `tests/queue_test.cpp` |
 
 重点观察一个队列空闲时其他队列是否可以借用资源，以及多个队列同时有任务时如何分配。
 
@@ -238,12 +238,12 @@ scheduler.close_session(session);
 
 | 课程 | 内容 | Volcano 对照 |
 |---|---|---|
-| 46 | Job Priority | Priority Plugin |
-| 47 | Victim 选择 | Preempt Action |
-| 48 | Reclaim | Reclaim Action |
-| 49 | 可抢占和不可抢占任务 | Preemptable |
-| 50 | Gang 作业抢占 | 组合资源处理 |
-| 51 | 抢占和回收实验 | 完整场景 |
+| 52 | Job Priority | Priority Plugin |
+| 53 | Victim 选择 | Preempt Action |
+| 54 | Reclaim | Reclaim Action |
+| 55 | 可抢占和不可抢占任务 | Preemptable |
+| 56 | Gang 作业抢占 | 组合资源处理 |
+| 57 | 抢占和回收实验 | 完整场景 |
 
 ## 第十阶段：实现任务运行和状态反馈
 
@@ -251,15 +251,15 @@ scheduler.close_session(session);
 
 | 课程 | 内容 |
 |---|---|
-| 52 | Task Bound |
-| 53 | Task Running |
-| 54 | Task Succeeded |
-| 55 | Task Failed |
-| 56 | Job Running |
-| 57 | Job Completed |
-| 58 | Job Failed |
-| 59 | 资源释放 |
-| 60 | 完整生命周期回放 |
+| 58 | Task Bound |
+| 59 | Task Running |
+| 60 | Task Succeeded |
+| 61 | Task Failed |
+| 62 | Job Running |
+| 63 | Job Completed |
+| 64 | Job Failed |
+| 65 | 资源释放 |
+| 66 | 完整生命周期回放 |
 
 最终流程：
 
@@ -289,16 +289,16 @@ Job Pending → PodGroup InQueue → Task Bound → Task Running
 
 | 课程 | 内容 |
 |---|---|
-| 61 | Kubernetes API Client |
-| 62 | CRD |
-| 63 | PodGroup 资源 |
-| 64 | Informer |
-| 65 | WorkQueue |
-| 66 | Controller Worker |
-| 67 | Scheduler Cache |
-| 68 | Binding API |
-| 69 | SchedulerName |
-| 70 | 本地 Kubernetes 集群运行 |
+| 67 | Kubernetes API Client |
+| 68 | CRD |
+| 69 | PodGroup 资源 |
+| 70 | Informer |
+| 71 | WorkQueue |
+| 72 | Controller Worker |
+| 73 | Scheduler Cache |
+| 74 | Binding API |
+| 75 | SchedulerName |
+| 76 | 本地 Kubernetes 集群运行 |
 
 最终架构：
 
@@ -336,7 +336,7 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤和阶段 7 多资源调度。下一步进入阶段 8 的多队列与多租户。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度和阶段 8 多队列与多租户。下一步进入阶段 9 的抢占与资源回收。
 
 ## 当前设计中的教学简化
 

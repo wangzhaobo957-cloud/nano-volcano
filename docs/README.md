@@ -657,3 +657,60 @@ Binpack 取负数，Spread 保持正数
 3. 相同任务分别使用 Binpack 和 Spread，验证多资源比例会改变最终节点选择。
 
 真实 Volcano 的对应源码包括 `pkg/scheduler/api/resource_info.go` 中的 `Resource`、`Add`、`Sub` 和 `LessEqual`，`pkg/scheduler/api/node_info.go` 中的 `Allocatable`、`Used`、`Idle`，以及 `pkg/scheduler/plugins/predicates/predicates.go` 和 `pkg/scheduler/plugins/nodeorder/nodeorder.go`。真实实现使用 Kubernetes resource.Quantity 和更多资源类型，Nano-Volcano 使用整数模型来突出资源流转和插件边界。
+
+## 第 27 课：阶段 8 多队列与多租户
+
+文件：`api/queue.h`、`api/job.h`、`store/cluster.h`、`scheduler/framework/snapshot.h`、`scheduler/plugins/queue_order.h`、`scheduler/actions/allocate.h`、`tests/queue_test.cpp`
+
+阶段 7 解决了一个 Job 如何使用多种资源。阶段 8 解决多个团队如何共享同一个集群。Job 现在带有 `queue` 字段，Cluster 保存多个 Queue，Queue 记录自己的资源使用量和策略参数。
+
+### Queue 的四个核心字段
+
+```cpp
+struct QueueSpec {
+    std::string id;
+    Resource guarantee;
+    Resource capability;
+    int weight;
+};
+```
+
+- `guarantee` 表示队列希望优先获得的资源底线
+- `capability` 表示队列的硬资源上限
+- `weight` 参与队列排序，权重更高的队列在相同使用量下优先级更高
+- `allocated` 由 Queue 根据成功绑定的 Task 自动记账
+
+本课约定 capability 中为 0 的维度表示该维度没有硬上限。Cluster 启动时自动创建 `default` 队列，因此前面没有填写 queue 的 Job 可以继续运行。
+
+### 分配和释放的记账路径
+
+```text
+Statement 试分配
+    ↓
+ClusterSnapshot.allocate
+    ├── 检查 Queue capability
+    ├── 扣减 Node 资源
+    └── 增加 Queue allocated
+
+Statement.commit
+    ↓
+Cluster.allocate
+    ├── 再次检查 Queue capability
+    ├── 写入真实 Node
+    └── 写入真实 Queue
+```
+
+释放时反向执行。这样 Queue 的使用量和 Node 的分配记录保持一致，Statement discard 也会同时撤销快照中的 Queue 使用量。
+
+### 队列排序
+
+新增 `WeightedQueueOrderPlugin`。它先提高低于 guarantee 的队列分数，再根据 `weight` 抵消已使用量。`AllocateAction` 在处理 Job 前，按照所属 Queue 的分数排序 Job。
+
+测试场景包含两个队列：
+
+1. `team-a` capability 为 2 张 GPU，提交第二个 2 卡 Job 后，第二个 Job 保持 Pending。
+2. `high` 的 weight 为 2，`low` 的 weight 为 1，唯一节点只有 4 张 GPU。两个 Job 同时等待时，`high` 先获得节点。
+
+真实 Volcano 的对应源码包括 `pkg/scheduler/api/queue_info.go`、`pkg/scheduler/plugins/proportion/proportion.go` 和 `pkg/scheduler/plugins/drf/drf.go`。真实 Proportion 插件还会计算 real capability、guarantee 和队列之间的资源比例，DRF 会按多资源的主导份额进行公平排序。Nano-Volcano 当前用一个 C++ `WeightedQueueOrderPlugin` 表达队列优先级，保留了资源上限、保证和权重的依赖方向。
+
+当前实现仍有两个教学边界。`guarantee` 负责排序优先级，尚未实现独立的资源预留。Queue 排序使用 GPU、CPU 和内存使用量的简单加权，尚未实现真实 Volcano 的 DRF 主导资源份额算法。

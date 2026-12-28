@@ -5,10 +5,15 @@
 class ClusterSnapshot {
 public:
     explicit ClusterSnapshot(const Cluster& source)
-        : nodes_(source.nodes()), jobs_(source.jobs()), pod_groups_(source.pod_groups()) {}
+        : nodes_(source.nodes()), jobs_(source.jobs()), pod_groups_(source.pod_groups()), queues_(source.queues()) {}
 
     const std::map<std::string, Node>& nodes() const { return nodes_; }
     const std::map<std::string, Job>& jobs() const { return jobs_; }
+    const std::map<std::string, Queue>& queues() const { return queues_; }
+    const Queue* queue(const std::string& id) const {
+        auto it = queues_.find(id);
+        return it == queues_.end() ? nullptr : &it->second;
+    }
     const PodGroup* pod_group(const std::string& id) const {
         auto it = pod_groups_.find(id);
         return it == pod_groups_.end() ? nullptr : &it->second;
@@ -33,18 +38,28 @@ public:
     bool allocate(const std::string& job_id, std::size_t index, const std::string& node_name) {
         auto job = jobs_.find(job_id);
         auto node = nodes_.find(node_name);
-        if (job == jobs_.end() || node == nodes_.end() || index >= job->second.tasks().size()) return false;
-        return node->second.allocate(job->second.task(index));
+        auto queue = job == jobs_.end() ? queues_.end() : queues_.find(job->second.spec().queue);
+        if (job == jobs_.end() || node == nodes_.end() || queue == queues_.end() ||
+            index >= job->second.tasks().size()) return false;
+        Task& task = job->second.task(index);
+        if (!queue->second.can_allocate(task.request()) || !node->second.allocate(task)) return false;
+        if (queue->second.allocate(task.request())) return true;
+        node->second.release(task);
+        return false;
     }
     bool release(const std::string& job_id, std::size_t index) {
         auto job = jobs_.find(job_id);
         if (job == jobs_.end() || index >= job->second.tasks().size()) return false;
         Task& task = job->second.task(index);
         auto node = nodes_.find(task.node_name());
-        return node != nodes_.end() && node->second.release(task);
+        auto queue = queues_.find(job->second.spec().queue);
+        if (node == nodes_.end() || queue == queues_.end() || !queue->second.can_release(task.request())) return false;
+        if (!node->second.release(task)) return false;
+        return queue->second.release(task.request());
     }
 private:
     std::map<std::string, Node> nodes_;
     std::map<std::string, Job> jobs_;
     std::map<std::string, PodGroup> pod_groups_;
+    std::map<std::string, Queue> queues_;
 };
