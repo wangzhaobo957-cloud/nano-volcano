@@ -4,6 +4,7 @@
 #include "scheduler/actions/enqueue.h"
 #include "scheduler/plugins/gang.h"
 #include "scheduler/plugins/predicate.h"
+#include "scheduler/plugins/node_order.h"
 #include <functional>
 #include <initializer_list>
 
@@ -18,7 +19,7 @@ public:
 
     // 动作由调用方持有，调度器只在本轮借用它们。
     RoundResult run_round(std::initializer_list<std::reference_wrapper<const Action>> actions) {
-        Session session(cluster_, &gang_);//一次调度创建一个session，来代表这个调度的生命上下文信息，也就是集群快照结果
+        Session session(cluster_, &gang_, &predicate_, &node_order_);//一次调度创建一个session，来代表这个调度的生命上下文信息，也就是集群快照结果
         for (const Action& action : actions) {//遍历所有的动作
             action.execute(session);//执行当前动作
         }
@@ -68,4 +69,5 @@ private:
     AllocateAction allocate_;
     GangPlugin gang_;
     GpuTypePredicatePlugin predicate_;
+    FirstFitNodeOrderPlugin node_order_;
 };

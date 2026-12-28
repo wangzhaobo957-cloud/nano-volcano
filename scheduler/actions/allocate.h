@@ -2,6 +2,7 @@
 
 #include "scheduler/framework/action.h"
 #include "scheduler/framework/statement.h"
+#include <limits>
 
 class AllocateAction final : public Action {
 public:
@@ -31,14 +32,18 @@ public:
                     continue;
                 }
 
+                const std::string* selected = nullptr;
+                int best_score = std::numeric_limits<int>::min();
                 for (const auto& [node_name, node] : session.snapshot.nodes()) {
-                    if (!session.predicate_fits(job.tasks()[index], node)) {
-                        continue;
+                    if (!session.predicate_fits(job.tasks()[index], node)) continue;
+                    const int score = session.node_score(job.tasks()[index], node);
+                    if (selected == nullptr || score > best_score) {
+                        selected = &node_name;
+                        best_score = score;
                     }
-                    if (statement.allocate(job_id, index, node_name)) {
-                        ++ready;
-                    }
-                    break;
+                }
+                if (selected != nullptr && statement.allocate(job_id, index, *selected)) {
+                    ++ready;
                 }
             }
 

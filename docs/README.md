@@ -471,3 +471,79 @@ AllocateAction 之前直接调用 `node.available().fits(task.request())`。现�
 Node 现在保存 `gpu_type`，Task 也保存自己的 GPU 型号需求。Session 提供 `predicate_fits(task, node)`，AllocateAction 只通过 Session 查询过滤结果。
 
 真实 Volcano 中对应的是 predicates 插件注册的过滤逻辑。Nano-Volcano 当前通过 C++ 接口注入单个 PredicatePlugin，下一步会将多个过滤规则组合起来，并抽出 NodeOrder Plugin 负责节点评分。
+
+## 第 20 课：NodeOrder Plugin
+
+文件：`scheduler/plugins/node_order.h`、`scheduler/framework/session.h`、`scheduler/actions/allocate.h`、`tests/node_order_test.cpp`
+
+这一课把“节点能不能接收 Task”和“多个可用节点应该选哪一个”分成两个问题。
+
+`PredicatePlugin` 负责过滤。它回答的是“这个节点是否满足 GPU 数量和 GPU 型号要求”。过滤失败的节点不会进入后续选择。
+
+`NodeOrderPlugin` 负责排序。它的 `score(task, node)` 返回一个整数，分数越高，节点优先级越高。`AllocateAction` 会遍历所有通过 Predicate 的节点，记录最高分节点，再把 Task 的试分配交给 `Statement`。
+
+默认的 `FirstFitNodeOrderPlugin` 对所有节点返回 0。分数相同的情况下，代码保留第一次遇到的节点。由于 `Cluster` 使用按名称排序的 `std::map` 保存节点，这仍然表现为确定的 First Fit。
+
+测试中的 `PreferNamedNode` 给 GPU 型号为 `preferred` 的节点返回 100，普通节点返回 0。两个节点都能满足 4 卡 Task 时，最终选择 `b`，说明排序策略已经影响了实际绑定结果。
+
+```text
+Task
+  ↓
+PredicatePlugin
+  ├── 不满足 → 排除节点
+  └── 满足 → NodeOrderPlugin.score
+                    ↓
+              选择最高分节点
+                    ↓
+              Statement 试分配
+```
+
+真实 Volcano 中可以沿着 `pkg/scheduler/actions/allocate/allocate.go` 查看节点过滤和节点选择流程，再对照 `pkg/scheduler/framework/session_plugins.go` 中的插件注册方式。不同版本的 Volcano 会把节点打分实现放在 nodeorder 相关插件中，阅读时应以当前源码中的注册和调用关系为准。
+
+Nano-Volcano 当前只注入一个 NodeOrder 插件，也只返回整数分数。真实 Volcano 还会组合多个插件、处理优先级和资源类型，并把结果用于更完整的调度决策。这里保留最小接口，是为了先看清 Predicate 与排序的职责边界。
+
+## 第 21 课：Binpack NodeOrder Plugin
+
+文件：`scheduler/plugins/binpack.h`、`tests/binpack_test.cpp`
+
+First Fit 只关心遍历顺序。GPU 节点选择策略还可以主动把任务集中到已经较满的节点上，这就是 Binpack 的基本思想。
+
+`BinpackNodeOrderPlugin::score()` 计算任务放置后的剩余 GPU，并返回它的相反数。剩余 GPU 越少，分数越高，因此更满的节点优先级更高。Predicate 已经先保证节点资源足够，所以评分阶段只比较合法候选节点。
+
+测试中 `large` 有 8 张空闲 GPU，`small` 有 4 张空闲 GPU。一个任务申请 2 张 GPU：放到 `large` 后剩余 6 张，放到 `small` 后剩余 2 张。Binpack 选择 `small`，把大节点完整保留下来。
+
+```text
+候选节点
+  ├── large: 8 - 2 = 6，score = -6
+  └── small: 4 - 2 = 2，score = -2
+                         ↓
+                 选择分数更高的 small
+```
+
+真实 Volcano 的节点排序由调度框架调用 nodeorder 相关插件完成。阅读真实源码时，可以从 `pkg/scheduler/actions/allocate/allocate.go` 的节点选择流程进入，再追踪具体插件如何计算节点分数。Nano-Volcano 只保留“过滤后评分、选择最高分”这条主线，暂不处理 CPU、内存、拓扑和多插件分数合并。
+
+## 第 22 课：Spread NodeOrder Plugin
+
+文件：`scheduler/plugins/spread.h`、`tests/spread_test.cpp`
+
+Binpack 会把任务尽量集中到较满的节点。Spread 采用相反的目标，优先选择放置后剩余 GPU 更多的节点，让任务分散到集群中。
+
+`SpreadNodeOrderPlugin::score()` 返回任务放置后的剩余 GPU 数量。分数越高，说明节点放置后越空闲，因此优先级越高。它仍然依赖 Predicate 先过滤资源不足或 GPU 型号不匹配的节点。
+
+同样使用 `large` 的 8 张 GPU 和 `small` 的 4 张 GPU，任务申请 2 张 GPU：
+
+| 节点 | 放置后剩余 GPU | Spread 分数 |
+|---|---:|---:|
+| large | 6 | 6 |
+| small | 2 | 2 |
+
+所以 Spread 选择 `large`。在多个任务连续调度时，这种策略会尽量保留已经较满的节点之外的空间，形成更分散的布局。
+
+Binpack 和 Spread 的差异可以概括为：
+
+```text
+Binpack：放置后剩余资源越少，分数越高
+Spread ：放置后剩余资源越多，分数越高
+```
+
+真实 Volcano 中，节点排序策略由 nodeorder 相关插件参与调度决策。Nano-Volcano 将两种策略直接实现为 `NodeOrderPlugin`，便于在同一套 AllocateAction、Predicate 和 Statement 流程中替换算法。当前实验只比较 GPU 数量，尚未加入真实集群中的 CPU、内存、拓扑和多资源加权。
