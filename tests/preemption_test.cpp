@@ -1,4 +1,5 @@
 #include "controller/job_controller.h"
+#include "api/event.h"
 #include "scheduler/actions/allocate.h"
 #include "scheduler/actions/enqueue.h"
 #include "scheduler/actions/preempt.h"
@@ -9,6 +10,7 @@
 #include "scheduler/plugins/queue_order.h"
 #include <cassert>
 #include <iostream>
+#include <algorithm>
 
 int main() {
     Cluster cluster;
@@ -44,6 +46,10 @@ int main() {
     preempt.execute(preempt_session);
     assert(preempt_session.result.preempted_tasks == 1);
     assert(cluster.jobs().at("low").tasks()[0].status() == TaskStatus::Pending);
+    const auto low_events = cluster.event_log().events_for_task("low-worker-0");
+    assert(std::any_of(low_events.begin(), low_events.end(), [](const Event& event) {
+        return event.type == EventType::TaskPreempted;
+    }));
     allocate.execute(preempt_session);
     assert(preempt_session.result.bound_tasks == 1);
     assert(cluster.jobs().at("high").tasks()[0].status() == TaskStatus::Bound);
@@ -73,6 +79,10 @@ int main() {
     reclaim.execute(reclaim_session);
     assert(reclaim_session.result.reclaimed_tasks == 1);
     assert(reclaim_cluster.jobs().at("borrowed").tasks()[0].status() == TaskStatus::Pending);
+    const auto borrowed_events = reclaim_cluster.event_log().events_for_task("borrowed-worker-0");
+    assert(std::any_of(borrowed_events.begin(), borrowed_events.end(), [](const Event& event) {
+        return event.type == EventType::TaskReclaimed;
+    }));
     allocate.execute(reclaim_session);
     assert(reclaim_session.result.bound_tasks == 1);
     assert(reclaim_cluster.jobs().at("protected-job").tasks()[0].status() == TaskStatus::Bound);

@@ -261,7 +261,7 @@ scheduler.close_session(session);
 | 65 | 资源释放 |
 | 66 | 完整生命周期回放 |
 
-阶段 10 已完成 `Bound → Running → Succeeded/Failed`、Job 状态汇总和终态资源释放。下一步是把这些状态变化放进一个完整生命周期回放，并增加调度事件记录。
+阶段 10 已完成 `Bound → Running → Succeeded/Failed`、Job 状态汇总和终态资源释放。阶段 11 已完成有序 EventLog、Job/Task 查询、调度轮次事件以及抢占和回收事件。下一步是把 EventLog 接到可视化输出。
 
 最终流程：
 
@@ -338,7 +338,7 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度、阶段 8 多队列与多租户、阶段 9 的 Priority Preempt 和 Queue Reclaim，以及阶段 10 的 Task 生命周期和资源释放。下一步进入生命周期回放与调度事件。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度、阶段 8 多队列与多租户、阶段 9 的 Priority Preempt 和 Queue Reclaim、阶段 10 的 Task 生命周期和资源释放，以及阶段 11 的生命周期回放与调度事件。下一步进入事件可视化。
 
 ## 当前设计中的教学简化
 

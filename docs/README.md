@@ -806,3 +806,46 @@ Running，Node 资源仍被占用
 这使我们可以从单个 Task 的生命周期观察整个 Job 何时完成，而不需要额外复制一份状态。
 
 真实 Volcano 中对应的是 `pkg/scheduler/api/types.go` 的 `TaskStatus`，其中还包含 Allocated、Pipelined、Binding、Releasing 和 Unknown 等生产状态。`pkg/scheduler/api/job_info.go` 的 `UpdateTaskStatus()` 会移动 `TaskStatusIndex` 中的 Task，并同步 Job 的资源统计。Kubernetes Pod 进入 Running、Succeeded 或 Failed 后，Scheduler Cache 的事件处理会更新对应 Task。Nano-Volcano 省略 API Server、Pod 事件和中间绑定状态，保留最核心的状态转换和资源释放因果关系。
+
+## 第 30 课：阶段 11 生命周期回放与调度事件
+
+文件：`api/event.h`、`store/event_log.h`、`store/cluster.h`、`scheduler/scheduler.h`、`tests/event_replay_test.cpp`
+
+状态已经能够变化后，还需要知道每次变化何时发生、属于哪个调度轮次以及为什么发生。现在 Cluster 保存一个有序 `EventLog`，每个事件包含序号、轮次、事件类型、Job、Task、Node、Queue 和原因。
+
+### 事件只记录真实状态边界
+
+以下操作会写入事件：
+
+- Job 提交
+- PodGroup 创建
+- Task 激活
+- Job 入队
+- 真实绑定提交
+- Task 进入 Running
+- Task 成功或失败
+- Task 被释放、抢占或回收
+- 资源释放
+- 调度轮次开始和结束
+
+`Statement` 在 ClusterSnapshot 中的试分配不会记录 `TaskBound`。只有 `Statement.commit()` 调用真实 `Cluster::allocate()` 成功后，才会产生绑定事件。这样回放结果不会把失败的试排当成真实状态。
+
+### 回放查询
+
+`EventLog::events_for_job()` 和 `events_for_task()` 返回保持全局序号的事件列表。一个 Task 的成功路径现在可以回放为：
+
+```text
+TaskActivated
+    ↓
+TaskBound
+    ↓
+TaskRunning
+    ↓
+TaskSucceeded
+    ↓
+ResourceReleased
+```
+
+抢占和回收分别记录 `TaskPreempted` 与 `TaskReclaimed`，原因字段会说明是低优先级受害者或 Queue guarantee 回收。
+
+真实 Volcano 的状态来源包括 `pkg/scheduler/api/types.go` 的 TaskStatus、`pkg/scheduler/api/job_info.go` 的 `UpdateTaskStatus()`，以及 `pkg/scheduler/cache/event_handlers.go` 对 Kubernetes Pod 事件的处理。Nano-Volcano 当前用内存中的有序日志替代 Kubernetes Event、Informer 和指标系统，先建立完整因果链。下一步可以把 EventLog 接到可视化输出，再进入 Kubernetes API 接入。

@@ -13,8 +13,8 @@ int main() {
 
     Scheduler scheduler(cluster);
     scheduler.run_round();
-    controller.sync();
-    const auto bound = scheduler.run_round();
+    controller.sync();//第一次调谐为每一个Job创建podgroup
+    const auto bound = scheduler.run_round();//一轮调度
     assert(bound.bound_tasks == 1);
     assert(cluster.jobs().at("success-job").tasks()[0].status() == TaskStatus::Bound);
     assert(cluster.jobs().at("success-job").status() == JobStatus::Running);

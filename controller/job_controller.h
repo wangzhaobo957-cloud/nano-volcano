@@ -15,11 +15,11 @@ public:
         std::size_t created = 0;//创建的作业数量
         for (const auto& [job_id, job] : cluster_.jobs()) {//遍历集群所有的Job
             if (cluster_.pod_group(job_id) == nullptr &&
-                cluster_.create_pod_group(job_id)) {
+                cluster_.create_pod_group(job_id)) {//为每个job创建一个pending的podgroup
                 ++created;//创建成功
             }
             const PodGroup* group = cluster_.pod_group(job_id);//获取作业对应的podgroup，但是这个时候podgroup的状态是pending    
-            if (group != nullptr && group->phase() == PodGroupPhase::InQueue) {
+            if (group != nullptr && group->phase() == PodGroupPhase::InQueue) {//作业对应的podgroup是inqueue状态22
                 cluster_.activate_job_tasks(job_id);//激活作业的任务
             }
         }

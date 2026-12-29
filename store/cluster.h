@@ -4,6 +4,7 @@
 #include "api/node.h"
 #include "api/pod_group.h"
 #include "api/queue.h"
+#include "store/event_log.h"
 #include <cstddef>
 #include <map>
 #include <string>
@@ -35,6 +36,9 @@ public:
             return false;//作业已存在返回false
         }
         jobs_.emplace(spec.id, spec);//添加作业
+        record_event({.type = EventType::JobSubmitted,
+                      .job_id = spec.id,
+                      .queue_id = spec.queue});
         return true;//返回true
     }
 
@@ -45,6 +49,9 @@ public:
             return false;//作业不存在或PodGroup已存在返回false
         }
         pod_groups_.try_emplace(job_id, job_id, job->second.spec().min_available);//创建PodGroup
+        record_event({.type = EventType::PodGroupCreated,
+                      .job_id = job_id,
+                      .queue_id = job->second.spec().queue});
         return true;//返回true
     }
 
@@ -53,6 +60,14 @@ public:
     const std::map<std::string, Job>& jobs() const { return jobs_; }
     const std::map<std::string, PodGroup>& pod_groups() const { return pod_groups_; }
     const std::map<std::string, Queue>& queues() const { return queues_; }
+    const EventLog& event_log() const { return event_log_; }
+
+    void set_event_round(std::size_t round) { current_round_ = round; }
+
+    void record_event(Event event) {
+        if (event.round == 0) event.round = current_round_;
+        event_log_.append(std::move(event));
+    }
 
     const Queue* queue(const std::string& id) const {
         auto it = queues_.find(id);
@@ -66,7 +81,14 @@ public:
     // 激活作业的任务
     bool activate_job_tasks(const std::string& job_id) {
         auto job = jobs_.find(job_id);
-        return job != jobs_.end() && job->second.activate_tasks();
+        if (job == jobs_.end() || !job->second.activate_tasks()) return false;
+        for (const Task& task : job->second.tasks()) {
+            record_event({.type = EventType::TaskActivated,
+                          .job_id = job_id,
+                          .task_id = task.id(),
+                          .queue_id = job->second.spec().queue});
+        }
+        return true;
     }
 
     int available_gpu() const {//返回集群中所有节点的可用gpu数量
@@ -103,6 +125,9 @@ public:
             return false;
         }
         group->second.mark_in_queue();//将PodGroup标记为入队
+        record_event({.type = EventType::JobEnqueued,
+                      .job_id = job_id,
+                      .queue_id = job->second.spec().queue});
         return true;
     }
 
@@ -117,29 +142,53 @@ public:
             return false;
         }
         if (!node->second.allocate(*task)) return false;
-        if (queue->second.allocate(task->request())) return true;
+        if (queue->second.allocate(task->request())) {
+            record_event({.type = EventType::TaskBound,
+                          .job_id = job_id,
+                          .task_id = task->id(),
+                          .node_name = node_name,
+                          .queue_id = job->second.spec().queue});
+            return true;
+        }
         node->second.release(*task);
         return false;
     }
 
     // Task 已记录它在哪台机器上，撤销时无需再次指定节点。
-    bool release(const std::string& job_id, std::size_t index) {//撤销任务
+    bool release(const std::string& job_id, std::size_t index,
+                 EventType event_type = EventType::TaskReleased,
+                 std::string reason = {}) {//撤销任务
         Task* task = find_task(job_id, index);//
         if (!task || task->status() != TaskStatus::Bound) {
             return false;
         }
         auto job = jobs_.find(job_id);
+        const std::string task_id = task->id();
+        const std::string node_name = task->node_name();
         auto queue = job == jobs_.end() ? queues_.end() : queues_.find(job->second.spec().queue);
         if (queue == queues_.end() || !queue->second.can_release(task->request())) return false;
         if (!nodes_.at(task->node_name()).release(*task)) return false;
-        return queue->second.release(task->request());
+        if (!queue->second.release(task->request())) return false;
+        record_event({.type = event_type,
+                      .job_id = job_id,
+                      .task_id = task_id,
+                      .node_name = node_name,
+                      .queue_id = job->second.spec().queue,
+                      .reason = std::move(reason)});
+        return true;
     }
 
     bool start_task(const std::string& job_id, std::size_t index) {
         Task* task = find_task(job_id, index);
         if (!task || task->node_name().empty()) return false;
         auto node = nodes_.find(task->node_name());
-        return node != nodes_.end() && node->second.start(*task);
+        if (node == nodes_.end() || !node->second.start(*task)) return false;
+        record_event({.type = EventType::TaskRunning,
+                      .job_id = job_id,
+                      .task_id = task->id(),
+                      .node_name = task->node_name(),
+                      .queue_id = jobs_.at(job_id).spec().queue});
+        return true;
     }
 
     bool finish_task(const std::string& job_id, std::size_t index,
@@ -148,11 +197,27 @@ public:
         if (!task || task->node_name().empty()) return false;
         auto job = jobs_.find(job_id);
         auto node = nodes_.find(task->node_name());
+        const std::string task_id = task->id();
+        const std::string node_name = task->node_name();
         auto queue = job == jobs_.end() ? queues_.end() : queues_.find(job->second.spec().queue);
         if (node == nodes_.end() || queue == queues_.end() ||
             !queue->second.can_release(task->request())) return false;
         if (!node->second.finish(*task, terminal_status)) return false;
-        return queue->second.release(task->request());
+        if (!queue->second.release(task->request())) return false;
+        record_event({.type = terminal_status == TaskStatus::Succeeded
+                                  ? EventType::TaskSucceeded
+                                  : EventType::TaskFailed,
+                      .job_id = job_id,
+                      .task_id = task_id,
+                      .node_name = node_name,
+                      .queue_id = job->second.spec().queue});
+        record_event({.type = EventType::ResourceReleased,
+                      .job_id = job_id,
+                      .task_id = task_id,
+                      .node_name = node_name,
+                      .queue_id = job->second.spec().queue,
+                      .reason = "task finished"});
+        return true;
     }
 
 private:
@@ -170,5 +235,7 @@ private:
     std::map<std::string, Job> jobs_;//作业，集群中有哪些作业
     std::map<std::string, PodGroup> pod_groups_;//podgroup，集群中有哪些podgroup
     std::map<std::string, Queue> queues_;//共享资源的队列
+    EventLog event_log_;
+    std::size_t current_round_ = 0;
 };
 //解释，集群上面有节点和作业，一个作业可以有很多Task

@@ -6,6 +6,8 @@
 #include "scheduler/plugins/node_order.h"
 #include "scheduler/plugins/queue_order.h"
 #include <cstddef>
+#include <string>
+#include <utility>
 
 // 一轮结束时只带走统计值，不保留指向集群对象的引用。
 struct RoundResult {
@@ -21,9 +23,12 @@ struct Session {//会话对象
     explicit Session(Cluster& source, const JobReadyPlugin* ready_plugin = nullptr,
                      const PredicatePlugin* predicate = nullptr,
                      const NodeOrderPlugin* node_order = nullptr,
-                     const QueueOrderPlugin* queue_order = nullptr)
+                     const QueueOrderPlugin* queue_order = nullptr,
+                     std::size_t round = 0)
         : cluster(source), snapshot(source), ready_plugin_(ready_plugin), predicate_(predicate),
-          node_order_(node_order), queue_order_(queue_order) {}
+          node_order_(node_order), queue_order_(queue_order) {
+        if (round != 0) cluster.set_event_round(round);
+    }
 
     // 准入成功后，同一轮后续动作也能看到新的 PodGroup 阶段。
     bool enqueue(const std::string& id) {
@@ -51,8 +56,10 @@ struct Session {//会话对象
         return queue != nullptr && queue->can_allocate(request);
     }
 
-    bool release_task(const std::string& job_id, std::size_t index) {
-        if (!cluster.release(job_id, index)) return false;
+    bool release_task(const std::string& job_id, std::size_t index,
+                      EventType event_type = EventType::TaskReleased,
+                      std::string reason = {}) {
+        if (!cluster.release(job_id, index, event_type, std::move(reason))) return false;
         return snapshot.release(job_id, index);//释放任务
     }
 

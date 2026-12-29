@@ -38,7 +38,7 @@ public:
                allocated_.memory > spec_.guarantee.memory;
     }
 
-    bool can_allocate(const Resource& request) const {
+    bool can_allocate(const Resource& request) const {//检查队列是否可以分配资源
         if (!request.non_negative()) return false;
         const Resource next = add(allocated_, request);
         return within_capability(next);
