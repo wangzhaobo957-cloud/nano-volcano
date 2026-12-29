@@ -17,6 +17,13 @@ struct JobSpec {
     bool preemptible = true;//该作业的已绑定 Task 是否可以成为抢占受害者
 };
 
+enum class JobStatus {
+    Pending,
+    Running,
+    Succeeded,
+    Failed
+};
+
 // Job 保存整组任务的需求和实例。创建 Task 时还不选择节点。
 class Job {
 public:
@@ -33,6 +40,22 @@ public:
 
     const JobSpec& spec() const { return spec_; }
     const std::vector<Task>& tasks() const { return tasks_; }
+
+    JobStatus status() const {
+        if (tasks_.empty()) return JobStatus::Pending;
+        bool all_succeeded = true;
+        bool has_active = false;
+        for (const Task& task : tasks_) {
+            if (task.status() == TaskStatus::Failed) return JobStatus::Failed;
+            if (task.status() != TaskStatus::Succeeded) all_succeeded = false;
+            if (task.status() == TaskStatus::Bound || task.status() == TaskStatus::Running) {
+                has_active = true;
+            }
+        }
+        if (all_succeeded) return JobStatus::Succeeded;
+        if (has_active) return JobStatus::Running;
+        return JobStatus::Pending;
+    }
 
     bool activate_tasks() {//激活任务就是创建任务，放到job里
         if (!tasks_.empty()) return false;//如果任务已经激活了，就返回false

@@ -135,6 +135,26 @@ public:
         return queue->second.release(task->request());
     }
 
+    bool start_task(const std::string& job_id, std::size_t index) {
+        Task* task = find_task(job_id, index);
+        if (!task || task->node_name().empty()) return false;
+        auto node = nodes_.find(task->node_name());
+        return node != nodes_.end() && node->second.start(*task);
+    }
+
+    bool finish_task(const std::string& job_id, std::size_t index,
+                     TaskStatus terminal_status) {
+        Task* task = find_task(job_id, index);
+        if (!task || task->node_name().empty()) return false;
+        auto job = jobs_.find(job_id);
+        auto node = nodes_.find(task->node_name());
+        auto queue = job == jobs_.end() ? queues_.end() : queues_.find(job->second.spec().queue);
+        if (node == nodes_.end() || queue == queues_.end() ||
+            !queue->second.can_release(task->request())) return false;
+        if (!node->second.finish(*task, terminal_status)) return false;
+        return queue->second.release(task->request());
+    }
+
 private:
     // 返回 Job 中原有的 Task，避免在副本上更新绑定状态。
     Task* find_task(const std::string& job_id, std::size_t index) {

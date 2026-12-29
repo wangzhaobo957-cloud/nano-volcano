@@ -67,6 +67,27 @@ public:
         if (!node->second.release(task)) return false;
         return queue->second.release(task.request());
     }
+
+    bool start_task(const std::string& job_id, std::size_t index) {
+        auto job = jobs_.find(job_id);
+        if (job == jobs_.end() || index >= job->second.tasks().size()) return false;
+        Task& task = job->second.task(index);
+        auto node = nodes_.find(task.node_name());
+        return node != nodes_.end() && node->second.start(task);
+    }
+
+    bool finish_task(const std::string& job_id, std::size_t index,
+                     TaskStatus terminal_status) {
+        auto job = jobs_.find(job_id);
+        if (job == jobs_.end() || index >= job->second.tasks().size()) return false;
+        Task& task = job->second.task(index);
+        auto node = nodes_.find(task.node_name());
+        auto queue = queues_.find(job->second.spec().queue);
+        if (node == nodes_.end() || queue == queues_.end() ||
+            !queue->second.can_release(task.request())) return false;
+        if (!node->second.finish(task, terminal_status)) return false;
+        return queue->second.release(task.request());
+    }
 private:
     std::map<std::string, Node> nodes_;
     std::map<std::string, Job> jobs_;

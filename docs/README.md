@@ -764,3 +764,45 @@ Enqueue → Reclaim → Preempt → Allocate
 ```
 
 真实 Volcano 中可以对照 `pkg/scheduler/actions/preempt`、`pkg/scheduler/actions/reclaim`、`pkg/scheduler/plugins/priority` 以及 Queue 的 Proportion 逻辑。真实实现还会处理 victim 选择策略、Pod 删除、异步绑定、PDB、任务状态和调度事件。Nano-Volcano 当前只释放 Bound Task，并在单线程内存模型中立即完成释放。
+
+## 第 29 课：阶段 10 任务运行状态与资源释放
+
+文件：`api/task.h`、`api/node.h`、`api/job.h`、`store/cluster.h`、`scheduler/framework/session.h`、`tests/lifecycle_test.cpp`
+
+调度器把 Task 绑定到节点后，Task 还没有真正运行。阶段 10 把调度结果和运行结果分开，补上下面这条状态链：
+
+```text
+Pending → Bound → Running → Succeeded
+                         └→ Failed
+```
+
+### Node 负责状态和资源的一致变化
+
+- `Node::allocate()` 只接受 `Pending`，成功后变成 `Bound`，并写入 allocations
+- `Node::start()` 只接受 `Bound`，变成 `Running`，资源继续保留
+- `Node::finish()` 只接受 `Running` 和 `Succeeded` 或 `Failed`，删除 allocations，清空节点归属
+
+所以 Task 进入 Running 后不会提前释放 GPU。只有任务成功或失败，Node 才把资源归还给节点。
+
+`Cluster::start_task()`、`Cluster::finish_task()` 和 `ClusterSnapshot` 中对应方法同时维护 Queue 的 allocated 记账。`Session` 再把真实 Cluster 和本轮 Snapshot 的状态变化放在同一个调用中。
+
+```text
+Bound
+  ↓ start_task
+Running，Node 资源仍被占用
+  ↓ finish_task(Succeeded/Failed)
+终态，Node 和 Queue 资源释放
+```
+
+### Job 状态是 Task 状态的汇总
+
+`Job::status()` 当前是一个派生值：
+
+- 没有 Task 或所有 Task 仍在 Pending，Job 为 Pending
+- 存在 Bound 或 Running Task，Job 为 Running
+- 所有 Task 成功，Job 为 Succeeded
+- 任意 Task 失败，Job 为 Failed
+
+这使我们可以从单个 Task 的生命周期观察整个 Job 何时完成，而不需要额外复制一份状态。
+
+真实 Volcano 中对应的是 `pkg/scheduler/api/types.go` 的 `TaskStatus`，其中还包含 Allocated、Pipelined、Binding、Releasing 和 Unknown 等生产状态。`pkg/scheduler/api/job_info.go` 的 `UpdateTaskStatus()` 会移动 `TaskStatusIndex` 中的 Task，并同步 Job 的资源统计。Kubernetes Pod 进入 Running、Succeeded 或 Failed 后，Scheduler Cache 的事件处理会更新对应 Task。Nano-Volcano 省略 API Server、Pod 事件和中间绑定状态，保留最核心的状态转换和资源释放因果关系。

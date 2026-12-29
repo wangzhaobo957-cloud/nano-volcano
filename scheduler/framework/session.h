@@ -53,7 +53,18 @@ struct Session {//会话对象
 
     bool release_task(const std::string& job_id, std::size_t index) {
         if (!cluster.release(job_id, index)) return false;
-        return snapshot.release(job_id, index);
+        return snapshot.release(job_id, index);//释放任务
+    }
+
+    bool start_task(const std::string& job_id, std::size_t index) {
+        if (!cluster.start_task(job_id, index)) return false;
+        return snapshot.start_task(job_id, index);
+    }
+
+    bool finish_task(const std::string& job_id, std::size_t index,
+                     TaskStatus terminal_status) {
+        if (!cluster.finish_task(job_id, index, terminal_status)) return false;
+        return snapshot.finish_task(job_id, index, terminal_status);
     }
 
     Cluster& cluster;//引用，指向对应的cluster

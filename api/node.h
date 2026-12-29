@@ -68,6 +68,27 @@ public:
         return true;
     }
 
+    bool start(Task& task) {
+        if (task.status() != TaskStatus::Bound || task.node_name() != name_ ||
+            allocations_.find(task.id()) == allocations_.end()) {
+            return false;
+        }
+        task.status_ = TaskStatus::Running;
+        return true;
+    }
+
+    bool finish(Task& task, TaskStatus terminal_status) {
+        if ((terminal_status != TaskStatus::Succeeded &&
+             terminal_status != TaskStatus::Failed) ||
+            task.status() != TaskStatus::Running || task.node_name() != name_) {
+            return false;
+        }
+        if (allocations_.erase(task.id()) == 0) return false;
+        task.node_name_.clear();
+        task.status_ = terminal_status;
+        return true;
+    }
+
 private:
     std::string name_;//名称
     std::string gpu_type_;//GPU型号
