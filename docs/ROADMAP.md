@@ -238,12 +238,12 @@ scheduler.close_session(session);
 
 | 课程 | 内容 | Volcano 对照 |
 |---|---|---|
-| 52 | Job Priority | Priority Plugin |
-| 53 | Victim 选择 | Preempt Action |
-| 54 | Reclaim | Reclaim Action |
-| 55 | 可抢占和不可抢占任务 | Preemptable |
-| 56 | Gang 作业抢占 | 组合资源处理 |
-| 57 | 抢占和回收实验 | 完整场景 |
+| 52 | Job Priority | `JobSpec::priority` |
+| 53 | Victim 选择 | `PreemptAction` |
+| 54 | Reclaim | `ReclaimAction` |
+| 55 | 可抢占和不可抢占任务 | `JobSpec::preemptible` |
+| 56 | Gang 作业抢占 | 后续扩展 |
+| 57 | 抢占和回收实验 | `tests/preemption_test.cpp` |
 
 ## 第十阶段：实现任务运行和状态反馈
 
@@ -336,7 +336,7 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度和阶段 8 多队列与多租户。下一步进入阶段 9 的抢占与资源回收。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度、阶段 8 多队列与多租户，以及阶段 9 的 Priority Preempt 和 Queue Reclaim。下一步进入任务运行状态与资源释放。
 
 ## 当前设计中的教学简化
 

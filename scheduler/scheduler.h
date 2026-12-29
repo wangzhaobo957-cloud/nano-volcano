@@ -2,6 +2,8 @@
 
 #include "scheduler/actions/allocate.h"
 #include "scheduler/actions/enqueue.h"
+#include "scheduler/actions/preempt.h"
+#include "scheduler/actions/reclaim.h"
 #include "scheduler/plugins/gang.h"
 #include "scheduler/plugins/predicate.h"
 #include "scheduler/plugins/node_order.h"
@@ -15,7 +17,7 @@ public:
 
     // 默认顺序：先准入，再尝试成组分配。
     RoundResult run_round() {
-        return run_round({enqueue_, allocate_});//默认顺序：先准入，再尝试成组分配。
+        return run_round({enqueue_, reclaim_, preempt_, allocate_});//默认顺序：准入、回收、抢占、成组分配。
     }
 
     // 动作由调用方持有，调度器只在本轮借用它们。
@@ -67,6 +69,8 @@ public:
 private:
     Cluster& cluster_;
     EnqueueAction enqueue_;
+    ReclaimAction reclaim_;
+    PreemptAction preempt_;
     AllocateAction allocate_;
     GangPlugin gang_;
     GpuTypePredicatePlugin predicate_;

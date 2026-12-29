@@ -714,3 +714,53 @@ Cluster.allocate
 真实 Volcano 的对应源码包括 `pkg/scheduler/api/queue_info.go`、`pkg/scheduler/plugins/proportion/proportion.go` 和 `pkg/scheduler/plugins/drf/drf.go`。真实 Proportion 插件还会计算 real capability、guarantee 和队列之间的资源比例，DRF 会按多资源的主导份额进行公平排序。Nano-Volcano 当前用一个 C++ `WeightedQueueOrderPlugin` 表达队列优先级，保留了资源上限、保证和权重的依赖方向。
 
 当前实现仍有两个教学边界。`guarantee` 负责排序优先级，尚未实现独立的资源预留。Queue 排序使用 GPU、CPU 和内存使用量的简单加权，尚未实现真实 Volcano 的 DRF 主导资源份额算法。
+
+## 第 28 课：阶段 9 抢占与资源回收
+
+文件：`api/job.h`、`api/queue.h`、`scheduler/actions/preempt.h`、`scheduler/actions/reclaim.h`、`scheduler/framework/session.h`、`tests/preemption_test.cpp`
+
+阶段 8 只能让 Queue 记录上限和使用量。某个低优先级 Job 占满节点后，新的高优先级 Job 仍然没有资源可用。阶段 9 增加两个释放资源的动作。
+
+### Priority Preempt
+
+`JobSpec` 增加 `priority` 和 `preemptible`。
+
+```cpp
+JobSpec high{
+    "high", 1, 1, {4}, "default", 10, true
+};
+```
+
+`PreemptAction` 的流程是：
+
+1. 找到已入队、仍有 Pending Task 的 Job
+2. 检查当前节点是否有符合 Predicate 的资源
+3. 如果没有，寻找优先级更低且 `preemptible=true` 的 Bound Task
+4. 按最低优先级优先释放受害者
+5. 让后续 AllocateAction 重新绑定高优先级 Task
+
+为了让高优先级 Job 有机会触发抢占，`EnqueueAction` 允许 `priority > 0` 的 Job 在集群总容量可以满足时先入队，即使当前空闲资源暂时不足。普通 priority 为 0 的 Job 仍然使用当前空闲资源准入规则。
+
+### Queue Reclaim
+
+`ReclaimAction` 处理另一种原因。目标 Queue 低于自己的 guarantee，而其他 Queue 使用量已经高于自己的 guarantee 时，ReclaimAction 可以释放其他 Queue 中优先级不高于目标 Job 的可抢占 Task。
+
+```text
+protected Queue allocated < guarantee
+              ↓
+borrower Queue allocated > guarantee
+              ↓
+ReclaimAction 释放 borrower Task
+              ↓
+AllocateAction 绑定 protected Job
+```
+
+两种动作的区别是：Preempt 以 Job priority 为主要依据，Reclaim 以 Queue guarantee 为主要依据。两者都通过 `Session::release_task()` 同时更新真实 Cluster 和 Session Snapshot，Queue 的 allocated 记账也会同步减少。
+
+默认 Scheduler 轮次现在是：
+
+```text
+Enqueue → Reclaim → Preempt → Allocate
+```
+
+真实 Volcano 中可以对照 `pkg/scheduler/actions/preempt`、`pkg/scheduler/actions/reclaim`、`pkg/scheduler/plugins/priority` 以及 Queue 的 Proportion 逻辑。真实实现还会处理 victim 选择策略、Pod 删除、异步绑定、PDB、任务状态和调度事件。Nano-Volcano 当前只释放 Bound Task，并在单线程内存模型中立即完成释放。

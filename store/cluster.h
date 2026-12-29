@@ -39,7 +39,7 @@ public:
     }
 
     // 由 JobController 在调谐时调用，而不是由提交 Job 直接隐式创建。
-    bool create_pod_group(const std::string& job_id) {
+    bool create_pod_group(const std::string& job_id) {//创建PodGroup
         auto job = jobs_.find(job_id);
         if (job == jobs_.end() || pod_groups_.find(job_id) != pod_groups_.end()) {
             return false;//作业不存在或PodGroup已存在返回false
@@ -80,6 +80,17 @@ public:
             total.gpu += available.gpu;
             total.cpu += available.cpu;
             total.memory += available.memory;
+        }
+        return total;
+    }
+
+    Resource capacity_resource() const {
+        Resource total;
+        for (const auto& [name, node] : nodes_) {
+            const Resource& capacity = node.capacity();
+            total.gpu += capacity.gpu;
+            total.cpu += capacity.cpu;
+            total.memory += capacity.memory;
         }
         return total;
     }

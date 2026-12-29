@@ -26,6 +26,18 @@ public:
     const QueueSpec& spec() const { return spec_; }
     const Resource& allocated() const { return allocated_; }
 
+    bool below_guarantee() const {
+        return allocated_.gpu < spec_.guarantee.gpu ||
+               allocated_.cpu < spec_.guarantee.cpu ||
+               allocated_.memory < spec_.guarantee.memory;
+    }
+
+    bool above_guarantee() const {
+        return allocated_.gpu > spec_.guarantee.gpu ||
+               allocated_.cpu > spec_.guarantee.cpu ||
+               allocated_.memory > spec_.guarantee.memory;
+    }
+
     bool can_allocate(const Resource& request) const {
         if (!request.non_negative()) return false;
         const Resource next = add(allocated_, request);

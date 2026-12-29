@@ -17,7 +17,10 @@ public:
                 worker.gpu * members,
                 worker.cpu * members,
                 worker.memory * members};
-            if (session.snapshot.available_resource().fits(required) && session.enqueue(job_id)) {
+            const bool enough_now = session.snapshot.available_resource().fits(required);
+            const bool priority_admission = job.spec().priority > 0 &&
+                                            session.snapshot.capacity_resource().fits(required);
+            if ((enough_now || priority_admission) && session.enqueue(job_id)) {
                 ++session.result.enqueued_jobs;//注意，这里并没有改变podgroup的phase,状态变更是controller调谐完成的
             }
         }

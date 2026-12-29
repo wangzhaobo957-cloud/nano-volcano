@@ -35,6 +35,16 @@ public:
         }
         return total;
     }
+    Resource capacity_resource() const {
+        Resource total;
+        for (const auto& [name, node] : nodes_) {
+            const Resource& capacity = node.capacity();
+            total.gpu += capacity.gpu;
+            total.cpu += capacity.cpu;
+            total.memory += capacity.memory;
+        }
+        return total;
+    }
     bool allocate(const std::string& job_id, std::size_t index, const std::string& node_name) {
         auto job = jobs_.find(job_id);
         auto node = nodes_.find(node_name);

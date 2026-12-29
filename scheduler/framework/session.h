@@ -12,6 +12,8 @@ struct RoundResult {
     std::size_t enqueued_jobs = 0;//入队作业数量
     std::size_t bound_tasks = 0;//绑定任务数量
     std::size_t rolled_back_tasks = 0;//回滚任务数量
+    std::size_t preempted_tasks = 0;//因优先级抢占释放的任务数量
+    std::size_t reclaimed_tasks = 0;//因 Queue guarantee 回收的任务数量
 };
 
 // 每轮创建一次，所有阶段共享。调度决策读取本轮快照。
@@ -47,6 +49,11 @@ struct Session {//会话对象
     bool queue_fits(const Job& job, const Resource& request) const {
         const Queue* queue = snapshot.queue(job.spec().queue);
         return queue != nullptr && queue->can_allocate(request);
+    }
+
+    bool release_task(const std::string& job_id, std::size_t index) {
+        if (!cluster.release(job_id, index)) return false;
+        return snapshot.release(job_id, index);
     }
 
     Cluster& cluster;//引用，指向对应的cluster
