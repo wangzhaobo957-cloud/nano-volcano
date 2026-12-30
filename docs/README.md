@@ -849,3 +849,101 @@ ResourceReleased
 抢占和回收分别记录 `TaskPreempted` 与 `TaskReclaimed`，原因字段会说明是低优先级受害者或 Queue guarantee 回收。
 
 真实 Volcano 的状态来源包括 `pkg/scheduler/api/types.go` 的 TaskStatus、`pkg/scheduler/api/job_info.go` 的 `UpdateTaskStatus()`，以及 `pkg/scheduler/cache/event_handlers.go` 对 Kubernetes Pod 事件的处理。Nano-Volcano 当前用内存中的有序日志替代 Kubernetes Event、Informer 和指标系统，先建立完整因果链。下一步可以把 EventLog 接到可视化输出，再进入 Kubernetes API 接入。
+
+## 第 31 课：阶段 12 集群状态与事件可视化
+
+文件：`visualizer/state_view.h`、`tests/visualization_test.cpp`
+
+现在可以直接把当前集群和历史事件转换成可读文本。这个视图只读 `Cluster` 和 `EventLog`，不会触发调度、修改 Task 或改变资源。
+
+### 集群状态摘要
+
+`visualizer::cluster_summary()` 按固定顺序输出三部分：
+
+```text
+Queues
+Nodes
+Jobs
+```
+
+Queue 部分展示 guarantee、capability、allocated 和 weight。Node 部分展示 GPU 型号、capacity 和 available。Job 部分展示 Queue、priority、Job 状态以及每个 Task 的状态、节点和资源请求。
+
+Task 完成后节点归属为空，视图使用 `node=-` 表示资源已经释放。这样可以同时看到终态和资源回收结果。
+
+### 事件时间线
+
+`visualizer::event_timeline()` 输出 EventLog 的全局序号、调度轮次、事件类型和上下文：
+
+```text
+#7 round=2 TaskBound job=train task=train-worker-0 node=node-a queue=default
+#8 round=3 TaskRunning job=train task=train-worker-0 node=node-a queue=default
+#9 round=3 TaskSucceeded job=train task=train-worker-0 node=node-a queue=default
+#10 round=3 ResourceReleased job=train task=train-worker-0 node=node-a queue=default reason=task finished
+```
+
+因为事件携带轮次和全局序号，调度决策、任务状态和资源释放可以放到同一条时间线上。抢占和回收事件也会展示原因字段。
+
+真实 Volcano 没有对应的单一 `StateView` 类。可以从 `pkg/scheduler/api/node_info.go`、`pkg/scheduler/api/job_info.go`、`pkg/scheduler/framework/session.go` 和 `pkg/scheduler/cache/event_handlers.go` 组合出同样的观察信息。生产环境通常通过日志、Metrics、Kubernetes Event 和调试接口暴露这些数据。Nano-Volcano 当前输出纯文本，暂未引入 Web 服务、JSON 序列化或持久化事件存储。
+
+## 第 32 课：阶段 13 Kubernetes 资源适配第一步
+
+文件：`kubernetes/resources.h`、`kubernetes/in_memory_api.h`、`kubernetes/adapter.h`、`tests/kubernetes_adapter_test.cpp`
+
+真实 Kubernetes 接入不能让调度算法直接操作 API Server。第一步先建立资源边界和同步方向。
+
+### Kubernetes 风格资源
+
+`kubernetes/resources.h` 定义了最小资源对象：
+
+- `QueueResource`
+- `NodeResource`
+- `JobResource`
+- `PodGroupResource`
+- `PodResource`
+
+这些对象只包含 API 层需要的字段。调度器内部仍使用 `Job`、`Task`、`Node`、`PodGroup` 和 `Queue`。
+
+### API Server 模拟
+
+`InMemoryKubeApi` 模拟 API Server 的资源存储，提供创建、查询、更新 Pod 状态和资源列表能力。它的作用是先固定 Adapter 依赖的方向，后续可以替换为 Kubernetes C++ 客户端或 HTTP 客户端。
+
+### Adapter 的两条同步方向
+
+```text
+InMemoryKubeApi
+    ├── import_resources()
+    │       ↓
+    │   Cluster
+    │
+    ├── export_controller_state()
+    │       ↑
+    │   PodGroup / Pod
+    │
+    └── import_pod_status()
+            ↓
+        Task Running / Succeeded / Failed
+```
+
+导入阶段把 Node、Queue 和 Job 复制到 Cluster。`JobController` 仍负责创建 PodGroup，Scheduler 仍负责 Enqueue 和 Allocate。导出阶段把 Cluster 中的 PodGroup 和 Task 投影成 PodGroupResource、PodResource。Task 为 Bound 时，Pod 仍是 Pending，但已经带有 `node_name`，这对应 Kubernetes Pod 已被绑定、等待 Kubelet 启动的阶段。
+
+外部把 Pod 更新为 Running、Succeeded 或 Failed 后，`import_pod_status()` 才回写 Cluster。Running 更新要求 API Pod 的 nodeName 和 Task 当前绑定节点一致，避免错误 Pod 状态推进错误 Task。
+
+完整测试路径是：
+
+```text
+API Job / Node
+    ↓ import_resources
+Cluster
+    ↓ JobController
+PodGroup
+    ↓ Scheduler
+Bound Task
+    ↓ export_controller_state
+API Pod(nodeName=node-a)
+    ↓ update_pod_status
+Running / Succeeded
+    ↓ import_pod_status
+Cluster Task 和资源状态
+```
+
+真实 Volcano 的阅读入口是 `pkg/controllers/job/job_controller.go`、`pkg/controllers/job/job_controller_handler.go`、`pkg/scheduler/cache/cache.go`、`pkg/scheduler/scheduler.go`，以及 `staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1` 中的 Job 和 PodGroup API 定义。真实系统使用 Informer、WorkQueue 和 Kubernetes API Server，Nano-Volcano 当前使用同步调用和内存 API，暂未实现网络、版本号、Informer、WorkQueue 和并发冲突处理。

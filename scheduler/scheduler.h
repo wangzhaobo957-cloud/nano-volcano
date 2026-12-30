@@ -21,7 +21,7 @@ public:
     }
 
     // 动作由调用方持有，调度器只在本轮借用它们。
-    RoundResult run_round(std::initializer_list<std::reference_wrapper<const Action>> actions) {
+    RoundResult run_round(std::initializer_list<std::reference_wrapper<const Action>> actions) {//入参传action列表
         const std::size_t round = ++round_;
         cluster_.set_event_round(round);
         cluster_.record_event({.round = round, .type = EventType::RoundStarted});
