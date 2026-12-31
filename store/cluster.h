@@ -64,7 +64,7 @@ public:
 
     void set_event_round(std::size_t round) { current_round_ = round; }
 
-    void record_event(Event event) {
+    void record_event(Event event) {//记录事件
         if (event.round == 0) event.round = current_round_;
         event_log_.append(std::move(event));
     }
@@ -80,9 +80,9 @@ public:
     }
     // 激活作业的任务
     bool activate_job_tasks(const std::string& job_id) {
-        auto job = jobs_.find(job_id);
-        if (job == jobs_.end() || !job->second.activate_tasks()) return false;
-        for (const Task& task : job->second.tasks()) {
+        auto job = jobs_.find(job_id);//查找作业
+        if (job == jobs_.end() || !job->second.activate_tasks()) return false;//如果作业不存在或任务激活失败，返回false
+        for (const Task& task : job->second.tasks()) {//遍历作业的所有任务
             record_event({.type = EventType::TaskActivated,
                           .job_id = job_id,
                           .task_id = task.id(),
@@ -235,7 +235,7 @@ private:
     std::map<std::string, Job> jobs_;//作业，集群中有哪些作业
     std::map<std::string, PodGroup> pod_groups_;//podgroup，集群中有哪些podgroup
     std::map<std::string, Queue> queues_;//共享资源的队列
-    EventLog event_log_;
-    std::size_t current_round_ = 0;
+    EventLog event_log_;//事件日志
+    std::size_t current_round_ = 0;//当前调度轮次
 };
 //解释，集群上面有节点和作业，一个作业可以有很多Task

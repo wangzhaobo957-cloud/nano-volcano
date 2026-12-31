@@ -8,12 +8,12 @@ public:
     KubernetesAdapter(kubernetes::InMemoryKubeApi& api, Cluster& cluster)
         : api_(api), cluster_(cluster) {}
 
-    std::size_t import_queues() {
+    std::size_t import_queues() {//导入所有队列
         std::size_t imported = 0;
-        for (const auto& [name, queue] : api_.queues()) {
-            if (cluster_.queue(name) != nullptr) continue;
+        for (const auto& [name, queue] : api_.queues()) {//遍历所有的queue
+            if (cluster_.queue(name) != nullptr) continue;//如果queue已经存在，跳过
             if (cluster_.create_queue({name, queue.guarantee, queue.capability, queue.weight})) {
-                ++imported;
+                ++imported;//导入queue
             }
         }
         return imported;
@@ -40,7 +40,7 @@ public:
         return imported;
     }
 
-    std::size_t import_resources() {
+    std::size_t import_resources() {//导入所有资源
         const std::size_t queues = import_queues();
         const std::size_t nodes = import_nodes();
         const std::size_t jobs = import_jobs();
@@ -75,33 +75,51 @@ public:
         return exported;
     }
 
-    std::size_t import_pod_status() {
+    std::size_t import_pod_status() {//导入所有pod的状态
         std::size_t changed = 0;
         for (const auto& [job_id, job] : cluster_.jobs()) {
             for (std::size_t index = 0; index < job.tasks().size(); ++index) {
-                const Task& task = job.tasks()[index];
-                const kubernetes::PodResource* pod = api_.pod(task.id());
-                if (pod == nullptr) continue;
-                if (pod->phase == kubernetes::PodPhase::Running &&
-                    pod->node_name == task.node_name() &&
-                    task.status() == TaskStatus::Bound &&
-                    cluster_.start_task(job_id, index)) {
-                    ++changed;
-                } else if (pod->phase == kubernetes::PodPhase::Succeeded &&
-                           task.status() == TaskStatus::Running &&
-                           cluster_.finish_task(job_id, index, TaskStatus::Succeeded)) {
-                    ++changed;
-                } else if (pod->phase == kubernetes::PodPhase::Failed &&
-                           task.status() == TaskStatus::Running &&
-                           cluster_.finish_task(job_id, index, TaskStatus::Failed)) {
-                    ++changed;
-                }
+                changed += import_one_pod_status(job_id, index, job.tasks()[index].id());
             }
         }
         return changed;
     }
 
+    std::size_t import_pod_status(const std::string& pod_name) {
+        for (const auto& [job_id, job] : cluster_.jobs()) {
+            for (std::size_t index = 0; index < job.tasks().size(); ++index) {
+                if (job.tasks()[index].id() == pod_name) {
+                    return import_one_pod_status(job_id, index, pod_name);
+                }
+            }
+        }
+        return 0;
+    }
+
 private:
+    std::size_t import_one_pod_status(const std::string& job_id, std::size_t index,
+                                      const std::string& pod_name) {//导入一个pod的状态
+        const Task& task = cluster_.jobs().at(job_id).tasks().at(index);
+        const kubernetes::PodResource* pod = api_.pod(pod_name);
+        if (pod == nullptr) return 0;
+        if (pod->phase == kubernetes::PodPhase::Running &&
+            pod->node_name == task.node_name() && task.status() == TaskStatus::Bound &&
+            cluster_.start_task(job_id, index)) {
+            return 1;
+        }
+        if (pod->phase == kubernetes::PodPhase::Succeeded &&
+            task.status() == TaskStatus::Running &&
+            cluster_.finish_task(job_id, index, TaskStatus::Succeeded)) {
+            return 1;
+        }
+        if (pod->phase == kubernetes::PodPhase::Failed &&
+            task.status() == TaskStatus::Running &&
+            cluster_.finish_task(job_id, index, TaskStatus::Failed)) {
+            return 1;
+        }
+        return 0;
+    }
+
     static kubernetes::PodPhase to_pod_phase(TaskStatus status) {
         switch (status) {
         case TaskStatus::Succeeded: return kubernetes::PodPhase::Succeeded;
@@ -114,6 +132,6 @@ private:
         return kubernetes::PodPhase::Pending;
     }
 
-    kubernetes::InMemoryKubeApi& api_;
-    Cluster& cluster_;
+    kubernetes::InMemoryKubeApi& api_;//内存Kube API，这个里面保存了所有的资源
+    Cluster& cluster_;//集群对象，这个里面保存了所有的资源
 };

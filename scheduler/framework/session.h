@@ -32,11 +32,11 @@ struct Session {//会话对象
 
     // 准入成功后，同一轮后续动作也能看到新的 PodGroup 阶段。
     bool enqueue(const std::string& id) {
-        const auto* group = snapshot.pod_group(id);
+        const auto* group = snapshot.pod_group(id);//快照中找到对应的podgroup对象
         if (!group || group->phase() != PodGroupPhase::Pending || !cluster.enqueue(id)) {
             return false;
         }
-        snapshot.mark_in_queue(id);
+        snapshot.mark_in_queue(id);//快照中将podgroup的phase设置为in_queue
         return true;
     }
 

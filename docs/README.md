@@ -18,7 +18,18 @@ Nano-Volcano 是一个使用 C++20 编写的 GPU 调度教学项目。它参考�
 Resource → Node → Task → Job → Cluster → First Fit Scheduler → PodGroup / Gang Scheduling
 ```
 
-最新主线见[第 17 课](#commit)，以下各课按实现顺序保留历史版本。
+## 从一个测试读懂调度流程
+
+打开 [workflow_test.cpp](../tests/workflow_test.cpp)，先看两次 `controller.sync_job("test-job")` 中间的 `scheduler.run_round()`。测试用内存 API 模拟 Pod，直接调用调谐函数。事件如何触发调谐可以单独看 [informer_work_queue_test.cpp](../tests/informer_work_queue_test.cpp)。
+
+| 调用 | 发生了什么 | Task 数 | 空闲 GPU |
+|---|---|---:|---:|
+| 第一次 [sync_job](../controller/job_controller.h) | 创建 Pending 的 PodGroup | 0 | 6 |
+| 第一轮 [run_round](../scheduler/scheduler.h) | [Enqueue](../scheduler/actions/enqueue.h) 允许整组入队，PodGroup 变为 InQueue | 0 | 6 |
+| 第二次 sync_job | [activate_tasks](../api/job.h) 按 replicas 创建 Worker | 3 | 6 |
+| 第二轮 run_round | [Allocate](../scheduler/actions/allocate.h) 为每个 Worker 选择节点，达到 minAvailable 后提交 | 3 | 0 |
+
+最后看 [import_pod_status](../kubernetes/adapter.h)。绑定后的 Pod 已经有节点，状态仍是 Pending。模拟 Kubelet 上报 Running 后，任务继续占用 GPU。三个 Worker 都成功后，节点的 6 张卡全部归还，队列用量回到 0。
 
 ## 当前进度
 
@@ -947,3 +958,60 @@ Cluster Task 和资源状态
 ```
 
 真实 Volcano 的阅读入口是 `pkg/controllers/job/job_controller.go`、`pkg/controllers/job/job_controller_handler.go`、`pkg/scheduler/cache/cache.go`、`pkg/scheduler/scheduler.go`，以及 `staging/src/volcano.sh/apis/pkg/apis/batch/v1alpha1` 中的 Job 和 PodGroup API 定义。真实系统使用 Informer、WorkQueue 和 Kubernetes API Server，Nano-Volcano 当前使用同步调用和内存 API，暂未实现网络、版本号、Informer、WorkQueue 和并发冲突处理。
+
+## 第 33 课：阶段 13 Informer、WorkQueue 和 Worker
+
+文件：`kubernetes/informer.h`、`kubernetes/work_queue.h`、`kubernetes/controller_worker.h`、`controller/job_controller.h`、`tests/informer_work_queue_test.cpp`
+
+上一课的 Adapter 需要调用方主动同步。现在加入事件驱动的最小模型。
+
+### FakeInformer
+
+`FakeInformer<Resource>` 保存一份本地缓存，并提供三类回调：
+
+```text
+add(key, object)
+update(key, object)
+remove(key)
+```
+
+回调接收资源 key 和对象内容。key 使用 Kubernetes 常见的 `namespace/name` 形式，Worker 处理时取最后一个 `/` 后的名称。
+
+### WorkQueue 的去重语义
+
+同一个资源可能快速产生多次更新。`WorkQueue` 使用 key 去重：
+
+```text
+Add(train)       → [train]
+Update(train)    → [train]
+Worker Get       → processing(train)
+Worker Done      → 移除 train
+```
+
+如果 Worker 处理期间又收到同一个 key，WorkQueue 会在 `done()` 后再次排队。这保留了 Kubernetes workqueue 的 dirty/processing 核心语义，避免重复执行同一 key，同时不会丢掉处理期间到达的最新变化。
+
+### 两种 Worker
+
+`JobControllerWorker` 从 Job WorkQueue 取 key，调用 `JobController::sync_job()`。这个方法只调谐一个 Job，并保持创建 PodGroup 和激活 Task 的幂等性。
+
+`PodStatusWorker` 从 Pod WorkQueue 取 key，调用 Adapter 的单 Pod 状态同步。Pod 进入 Running 时，必须和 Task 当前绑定的 nodeName 一致，才会推进 Task。Succeeded 或 Failed 会完成 Task 并释放资源。
+
+```text
+Job Informer
+    ↓ add/update
+Job WorkQueue
+    ↓ get
+JobControllerWorker
+    ↓
+sync_job
+
+Pod Informer
+    ↓ update
+Pod WorkQueue
+    ↓ get
+PodStatusWorker
+    ↓
+import_pod_status
+```
+
+真实 Volcano 中可以对照 `pkg/controllers/job/job_controller.go`、`pkg/controllers/job/job_controller_handler.go` 中的 Informer 回调和调谐入口，`pkg/scheduler/cache/event_handlers.go` 中的 Pod/Node 事件处理，以及 Controller 使用的 workqueue worker。Nano-Volcano 当前没有 goroutine、限速重试、ResourceVersion 冲突和 delete tombstone，FakeInformer 与 WorkQueue 只用于先固定事件到调谐的依赖方向。

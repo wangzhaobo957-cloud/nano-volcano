@@ -304,7 +304,7 @@ Job Pending → PodGroup InQueue → Task Bound → Task Running
 | 75 | SchedulerName |
 | 76 | 本地 Kubernetes 集群运行 |
 
-阶段 13 已完成第一步 Kubernetes 资源适配。当前可以在 Kubernetes 风格资源和 Nano-Volcano 内部对象之间导入、导出，并把外部 Pod 状态回写到 Task。下一步实现 Informer 与 WorkQueue 的最小模型。
+阶段 13 已完成 Kubernetes 资源适配，以及 Informer、WorkQueue、JobControllerWorker 和 PodStatusWorker 的最小模型。当前事件可以通过 key 去重后驱动单个资源调谐。下一步实现 SchedulerCache。
 
 最终架构：
 
@@ -342,7 +342,7 @@ Statement
 Commit / Discard
 ```
 
-已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度、阶段 8 多队列与多租户、阶段 9 的 Priority Preempt 和 Queue Reclaim、阶段 10 的 Task 生命周期和资源释放、阶段 11 的生命周期回放与调度事件、阶段 12 的集群状态摘要和事件时间线，以及阶段 13 的 Kubernetes 风格资源适配第一步。下一步实现 Informer 与 WorkQueue 的最小模型。
+已完成 JobController、Session、快照与 Action 拆分。学习文档第 16 课对应本路线第 27～29 项。第 17 课补充快照试排与提交冲突。已完成 JobReady、Predicate、NodeOrder、Binpack、Spread、GPU 碎片对比实验、Predicate 组合、节点标签过滤、阶段 7 多资源调度、阶段 8 多队列与多租户、阶段 9 的 Priority Preempt 和 Queue Reclaim、阶段 10 的 Task 生命周期和资源释放、阶段 11 的生命周期回放与调度事件、阶段 12 的集群状态摘要和事件时间线，以及阶段 13 的 Kubernetes 风格资源适配、Informer 和 WorkQueue。下一步实现 SchedulerCache。
 
 ## 当前设计中的教学简化
 

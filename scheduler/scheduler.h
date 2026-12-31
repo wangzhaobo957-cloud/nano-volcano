@@ -22,14 +22,15 @@ public:
 
     // 动作由调用方持有，调度器只在本轮借用它们。
     RoundResult run_round(std::initializer_list<std::reference_wrapper<const Action>> actions) {//入参传action列表
-        const std::size_t round = ++round_;
-        cluster_.set_event_round(round);
-        cluster_.record_event({.round = round, .type = EventType::RoundStarted});
+        const std::size_t round = ++round_;//调度轮次加1
+        cluster_.set_event_round(round);//设置当前调度轮次
+        cluster_.record_event({.round = round, .type = EventType::RoundStarted});//记录当前调度轮次的开始事件
+        //一次调度创建一次session,session里面有集群快照传入，插件
         Session session(cluster_, &gang_, &predicate_, &node_order_, &queue_order_, round);//一次调度创建一个session，来代表这个调度的生命上下文信息，也就是集群快照结果
         for (const Action& action : actions) {//遍历所有的动作
             action.execute(session);//执行当前动作
         }
-        cluster_.record_event({.round = round, .type = EventType::RoundFinished});
+        cluster_.record_event({.round = round, .type = EventType::RoundFinished});//记录当前调度轮次的结束事件
         return session.result;
     }
 
@@ -80,5 +81,5 @@ private:
     GpuTypePredicatePlugin predicate_;
     FirstFitNodeOrderPlugin node_order_;
     WeightedQueueOrderPlugin queue_order_;
-    std::size_t round_ = 0;
+    std::size_t round_ = 0;//调度轮次
 };

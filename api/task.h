@@ -43,7 +43,7 @@ private:
     std::string id_;//任务 ID
     std::string job_id_;//作业 ID
     Resource request_;//申请的资源
-    std::string gpu_type_;
+    std::string gpu_type_;//x
 
     // 新任务尚未分配节点，也没有占用 GPU。
     std::string node_name_;//节点名称

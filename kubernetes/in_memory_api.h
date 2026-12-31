@@ -21,13 +21,13 @@ public:
 
     bool create_node(const NodeResource& resource) {
         if (resource.name.empty() || nodes_.find(resource.name) != nodes_.end()) return false;
-        nodes_.emplace(resource.name, resource);
+        nodes_.emplace(resource.name, resource);//创建节点资源
         return true;
     }
 
-    bool create_job(const JobResource& resource) {
+    bool create_job(const JobResource& resource) {//创建作业资源
         if (resource.name.empty() || jobs_.find(resource.name) != jobs_.end()) return false;
-        jobs_.emplace(resource.name, resource);
+        jobs_.emplace(resource.name, resource);//创建作业资源，名字和资源作为键值对
         return true;
     }
 
@@ -62,11 +62,11 @@ public:
     }
 
 private:
-    std::map<std::string, QueueResource> queues_;
-    std::map<std::string, NodeResource> nodes_;
-    std::map<std::string, JobResource> jobs_;
-    std::map<std::string, PodGroupResource> pod_groups_;
-    std::map<std::string, PodResource> pods_;
+    std::map<std::string, QueueResource> queues_;//队列资源，name作为键，resource作为值
+    std::map<std::string, NodeResource> nodes_;//节点资源，name作为键，resource作为值
+    std::map<std::string, JobResource> jobs_;//作业资源，name作为键，resource作为值
+    std::map<std::string, PodGroupResource> pod_groups_;//podgroup资源，name作为键，resource作为值
+    std::map<std::string, PodResource> pods_;//pod资源，name作为键，resource作为值
 };
 
 } // namespace kubernetes

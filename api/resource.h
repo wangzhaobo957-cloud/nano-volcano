@@ -1,12 +1,12 @@
 #pragma once
 
 // 一份节点或任务资源。CPU、内存和 GPU 使用教学模型中的整数单位。
-struct Resource {
+struct Resource {//gpu,cpu,memory变量
     int gpu = 0;
     int cpu = 0;
     int memory = 0;
 
-    bool non_negative() const {
+    bool non_negative() const {//检查资源是否为负
         return gpu >= 0 && cpu >= 0 && memory >= 0;
     }
 

@@ -6,7 +6,13 @@
 
 enum class PodGroupPhase { Pending, InQueue };
 
-// PodGroup 表达一组 Task 的最低调度要求和调度阶段。
+// PodGroup 表达一组 Task 的最低调度要求和调度阶段。podgroup属于一个job作业。
+
+//来理解一下job ,task ,podgroup 的关系
+//job 是一个作业，一个作业可以有多个任务
+//podgroup 是一个podgroup，一个podgroup属于一个Job
+//task是一个任务，属于一个job作业
+
 class PodGroup 
 {
 public:
@@ -27,7 +33,7 @@ public:
     }
 
 private:
-    std::string job_id_;//PodGroup所属的Job ID
-    int min_member_;//PodGroup的最低成员数
+    std::string job_id_;//PodGroup所属的Job ID，这里标注了podgroup属于一个job作业
+    int min_member_;//PodGroup的最低成员数，这里标注了podgroup的最低成员数
     PodGroupPhase phase_ = PodGroupPhase::Pending;//PodGroup的调度阶段
 };
